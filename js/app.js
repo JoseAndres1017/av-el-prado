@@ -260,15 +260,28 @@ function saveTeamLocal() {
 }
 
 function copySingleMeeting(row) {
+  const audio = (row.av && row.av[0]) ? row.av[0] : '—';
+  const video = (row.av && row.av[1]) ? row.av[1] : '—';
+  const plat = (row.plat || []).join(', ') || '—';
+  const vh = (row.video_host || []).join(', ') || '—';
   const text = [
-    `*Próxima reunión — Congregación El Prado*`,
-    `Fecha: *${row.day_label} ${fmtDate(row.date)}*`,
-    `• Audio y Video: ${(row.av || []).join(', ')}`,
-    `• Plataforma: ${(row.plat || []).join(', ')}`,
-    `• Acomodador de Videoconferencias: ${(row.video_host || []).join(', ') || '—'}`
+    `*Recordatorio de asignaciones — Congregación El Prado*`,
+    `Reunión: *${row.day_label} ${fmtDate(row.date)}*`,
+    ``,
+    `• *Audio:* ${audio}`,
+    `• *Video:* ${video}`,
+    `• *Plataforma:* ${plat}`,
+    `• *Acomodador VC:* ${vh}`,
+    ``,
+    `Por favor confirmen si pueden cumplir su asignación 🙏`,
+    ``,
+    `_Pautas rápidas:_`,
+    `• Llegar 30 min antes (probar micrófonos y baterías).`,
+    `• Plataforma: el micrófono no debe tapar la boca.`,
+    `• Zoom: silenciar a todos 1 min antes y no mostrar comentarios en pantalla.`
   ].join('\n');
   navigator.clipboard.writeText(text);
-  toast('Reunión copiada para WhatsApp');
+  toast('Recordatorio copiado para WhatsApp');
 }
 
 function copyWhatsApp() {
@@ -995,4 +1008,5 @@ async function init() {
 }
 
 init();
+
 

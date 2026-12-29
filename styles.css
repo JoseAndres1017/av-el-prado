@@ -678,3 +678,9 @@ input, select {
     padding: 4px 10px;
   }
 }
+
+@media print {
+  .calendar-wrap, .cal-month, .cal-grid, .view-toggle, .btn-admin, #btn-config-toggle {
+    display: none !important;
+  }
+}
