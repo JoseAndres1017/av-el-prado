@@ -200,6 +200,33 @@ function renderPrograma(root) {
           <div class="mcard-row"><span class="mcard-label">Descansan</span><span class="chip-rest" style="text-align:right;">${(r.rest || []).join(', ')}</span></div>
         </div>
       `).join('')}
+    <div class="print-sheet">
+      <div class="print-header">
+        <h1>Programa de Audio, Video y Plataforma — Congregación El Prado</h1>
+        <span>Impreso: ${new Date().toLocaleDateString('es-VE')}</span>
+      </div>
+      <table class="print-table">
+        <thead>
+          <tr>
+            <th>Fecha y Día</th>
+            <th>Audio</th>
+            <th>Video</th>
+            <th>Plataforma</th>
+            <th>Acomodador de Auditorio</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${state.schedule.map(r => `
+            <tr>
+              <td>${r.day_label} ${fmtDate(r.date)}</td>
+              <td>${(r.av && r.av[0]) ? r.av[0] : '—'}</td>
+              <td>${(r.av && r.av[1]) ? r.av[1] : '—'}</td>
+              <td>${(r.plat || []).join(', ') || '—'}</td>
+              <td>${(r.video_host || []).join(', ') || '—'}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
     </div>
   `;
 
@@ -424,3 +451,4 @@ async function init() {
 }
 
 init();
+
