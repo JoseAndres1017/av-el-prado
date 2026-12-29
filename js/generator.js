@@ -2,6 +2,7 @@
   const active = team.filter(m => m.active);
   const counts = {};
   active.forEach(m => counts[m.name] = { av: 0, plat: 0, vh: 0, total: 0 });
+  let lastServed = new Set();
 
   const [year, month] = startMonth.split('-').map(Number);
   const entries = [];
@@ -18,10 +19,13 @@
 
     const pickByRole = (pool, roleKey, prioKey, qty) => {
       return [...pool].sort((a, b) => {
+        const penaltyA = lastServed.has(a.name) ? 0.8 : 0;
+        const penaltyB = lastServed.has(b.name) ? 0.8 : 0;
         const pa = a[prioKey] || 2;
         const pb = b[prioKey] || 2;
-        const diff = (counts[a.name][roleKey] / pa) - (counts[b.name][roleKey] / pb);
-        return diff !== 0 ? diff : Math.random() - 0.5;
+        const scoreA = (counts[a.name][roleKey] / pa) + penaltyA;
+        const scoreB = (counts[b.name][roleKey] / pb) + penaltyB;
+        return scoreA !== scoreB ? scoreA - scoreB : Math.random() - 0.5;
       }).slice(0, qty);
     };
 
@@ -34,9 +38,11 @@
     const vhPicked = pickByRole(afterPlat, 'vh', 'vh_priority', 1);
     const rest = afterPlat.filter(m => !vhPicked.includes(m));
 
-    avPicked.forEach(m => { counts[m.name].av++; counts[m.name].total++; });
-    platPicked.forEach(m => { counts[m.name].plat++; counts[m.name].total++; });
-    vhPicked.forEach(m => { counts[m.name].vh++; counts[m.name].total++; });
+    const currentServed = new Set();
+    avPicked.forEach(m => { counts[m.name].av++; counts[m.name].total++; currentServed.add(m.name); });
+    platPicked.forEach(m => { counts[m.name].plat++; counts[m.name].total++; currentServed.add(m.name); });
+    vhPicked.forEach(m => { counts[m.name].vh++; counts[m.name].total++; currentServed.add(m.name); });
+    lastServed = currentServed;
 
     entries.push({
       id: iso,

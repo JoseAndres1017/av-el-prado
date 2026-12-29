@@ -1,4 +1,5 @@
 ﻿import { icons } from './icons.js';
+import { EXTRA_VH_GUIDELINES } from './data.js';
 import { state, loadState, syncSchedule, syncMember, syncGuideline } from './state.js';
 import { generateSchedule } from './generator.js';
 
@@ -20,12 +21,37 @@ function fmtDate(iso) {
   return `${d} ${months[Number(m) - 1]}`;
 }
 
+function ensureVhGuidelines() {
+  if (!state.guidelines.some(g => g.category === 'vh')) {
+    state.guidelines.push(...structuredClone(EXTRA_VH_GUIDELINES));
+  }
+}
+
+function getNextMeeting() {
+  if (!state.schedule.length) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const upcoming = state.schedule.filter(r => r.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+  return upcoming[0] || state.schedule[0];
+}
+
 function updatePill() {
   const activeBtn = document.querySelector(`.nav-btn[data-view="${currentView}"]`);
   const pill = $('#nav-pill');
   if (!activeBtn || !pill) return;
   pill.style.width = `${activeBtn.offsetWidth}px`;
   pill.style.transform = `translateX(${activeBtn.offsetLeft - 3}px)`;
+}
+
+function copySingleMeeting(row) {
+  const text = [
+    `*Próxima reunión — Congregación El Prado*`,
+    `Fecha: *${row.day_label} ${fmtDate(row.date)}*`,
+    `• Audio y Video: ${(row.av || []).join(', ')}`,
+    `• Plataforma: ${(row.plat || []).join(', ')}`,
+    `• Acomodador VC: ${(row.video_host || []).join(', ') || '—'}`
+  ].join('\n');
+  navigator.clipboard.writeText(text);
+  toast('Reunión copiada para WhatsApp');
 }
 
 function copyWhatsApp() {
@@ -37,19 +63,16 @@ function copyWhatsApp() {
     lines.push(`  Acomodador VC: ${(row.video_host || []).join(', ') || '—'}`);
   });
   navigator.clipboard.writeText(lines.join('\n'));
-  toast('Copiado para WhatsApp');
+  toast('Programa copiado para WhatsApp');
 }
 
 function exportCSV() {
   const rows = [['Fecha', 'Día', 'Audio y Video (2)', 'Plataforma (1)', 'Acomodador VC (1)', 'Descansan']];
   state.schedule.forEach(r =>
     rows.push([
-      fmtDate(r.date),
-      r.day_label,
-      (r.av || []).join(', '),
-      (r.plat || []).join(', '),
-      (r.video_host || []).join(', '),
-      (r.rest || []).join(', ')
+      fmtDate(r.date), r.day_label,
+      (r.av || []).join(', '), (r.plat || []).join(', '),
+      (r.video_host || []).join(', '), (r.rest || []).join(', ')
     ])
   );
   const csv = rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
@@ -60,12 +83,60 @@ function exportCSV() {
   toast('CSV descargado');
 }
 
+function openSwapModal(entryId, roleKey, currentName) {
+  const row = state.schedule.find(r => r.id === entryId);
+  if (!row) return;
+  const roleNames = { av: 'Audio y Video', plat: 'Plataforma', video_host: 'Acomodador VC' };
+  const candidates = (row.rest || []).length ? row.rest : state.team.map(m => m.name).filter(n => n !== currentName);
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal-card">
+      <h3>Cambiar turno · ${roleNames[roleKey]}</h3>
+      <p class="modal-sub">${row.day_label} ${fmtDate(row.date)} — Reemplazar a <strong>${currentName}</strong> por:</p>
+      <div class="modal-list">
+        ${candidates.map(name => `
+          <button class="modal-opt" data-pick="${name}">
+            <span>${name}</span>
+            <span style="font-size:11px;color:var(--muted);">Descansa</span>
+          </button>
+        `).join('')}
+      </div>
+      <button class="btn" style="width:100%;" id="modal-cancel">Cancelar</button>
+    </div>
+  `;
+  document.body.appendChild(backdrop);
+
+  backdrop.onclick = (e) => { if (e.target === backdrop) backdrop.remove(); };
+  backdrop.querySelector('#modal-cancel').onclick = () => backdrop.remove();
+  backdrop.querySelectorAll('.modal-opt').forEach(opt => {
+    opt.onclick = async () => {
+      const pick = opt.dataset.pick;
+      row[roleKey] = (row[roleKey] || []).map(n => n === currentName ? pick : n);
+      const newRest = (row.rest || []).filter(n => n !== pick);
+      if (!newRest.includes(currentName)) newRest.push(currentName);
+      row.rest = newRest;
+      await syncSchedule(state.schedule);
+      backdrop.remove();
+      render();
+      toast(`${currentName} → ${pick} actualizado`);
+    };
+  });
+}
+
+function renderRoleChip(rowId, roleKey, name, cls) {
+  return `<button type="button" class="chip chip-btn ${cls}" data-swap-id="${rowId}" data-swap-role="${roleKey}" data-swap-name="${name}" title="Tocar para cambiar turno">${name}</button>`;
+}
+
 function renderPrograma(root) {
+  const next = getNextMeeting();
+
   root.innerHTML = `
     <div class="view-header">
       <div>
         <h2>Programa de Asignaciones</h2>
-        <p>2 en Audio y Video, 1 en Plataforma y 1 Acomodador de Videoconferencia.</p>
+        <p>Toca cualquier nombre para cambiar un turno de última hora.</p>
       </div>
       <div class="toolbar">
         <button class="btn" id="btn-wa">${icons.copy} WhatsApp</button>
@@ -73,37 +144,66 @@ function renderPrograma(root) {
         <button class="btn" onclick="window.print()">PDF / Imprimir</button>
       </div>
     </div>
-    <div class="card table-wrap">
+
+    ${next ? `
+      <div class="next-card">
+        <div>
+          <div class="next-eyebrow">Próxima reunión</div>
+          <div class="next-title">${next.day_label} ${fmtDate(next.date)}</div>
+          <div class="next-roles">
+            <div><span class="next-role-label">Audio y Video</span>${(next.av || []).map(n => renderRoleChip(next.id, 'av', n, 'chip-av')).join('')}</div>
+            <div><span class="next-role-label">Plataforma</span>${(next.plat || []).map(n => renderRoleChip(next.id, 'plat', n, 'chip-plat')).join('')}</div>
+            <div><span class="next-role-label">Acomodador VC</span>${(next.video_host || []).length ? (next.video_host || []).map(n => renderRoleChip(next.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</div>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="btn-copy-next">${icons.copy} Copiar esta reunión</button>
+      </div>
+    ` : ''}
+
+    <div class="card table-wrap desktop-table">
       <table>
         <thead>
-          <tr>
-            <th>Fecha</th>
-            <th>Día</th>
-            <th>Audio y Video (2)</th>
-            <th>Plataforma (1)</th>
-            <th>Acomodador VC (1)</th>
-            <th>Descansan</th>
-          </tr>
+          <tr><th>Fecha</th><th>Día</th><th>Audio y Video (2)</th><th>Plataforma (1)</th><th>Acomodador VC (1)</th><th>Descansan</th></tr>
         </thead>
         <tbody>
           ${state.schedule.map(r => `
             <tr>
               <td class="mono">${fmtDate(r.date)}</td>
               <td>${r.day_label}</td>
-              <td>${(r.av || []).map(n => `<span class="chip chip-av">${n}</span>`).join('')}</td>
-              <td>${(r.plat || []).map(n => `<span class="chip chip-plat">${n}</span>`).join('')}</td>
-              <td>${(r.video_host || []).length
-                ? (r.video_host || []).map(n => `<span class="chip chip-vh">${n}</span>`).join('')
-                : '<span class="chip-rest">—</span>'}</td>
+              <td>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av')).join('')}</td>
+              <td>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}</td>
+              <td>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</td>
               <td><span class="chip-rest">${(r.rest || []).join(', ')}</span></td>
             </tr>
           `).join('')}
         </tbody>
       </table>
     </div>
+
+    <div class="mobile-cards">
+      ${state.schedule.map(r => `
+        <div class="schedule-mcard">
+          <div class="schedule-mcard-head">
+            <strong>${r.day_label}</strong>
+            <span class="mono" style="font-size:12px;color:var(--muted);">${fmtDate(r.date)}</span>
+          </div>
+          <div class="mcard-row"><span class="mcard-label">Audio y Video</span><div>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av')).join('')}</div></div>
+          <div class="mcard-row"><span class="mcard-label">Plataforma</span><div>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}</div></div>
+          <div class="mcard-row"><span class="mcard-label">Acomodador VC</span><div>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</div></div>
+          <div class="mcard-row"><span class="mcard-label">Descansan</span><span class="chip-rest" style="text-align:right;">${(r.rest || []).join(', ')}</span></div>
+        </div>
+      `).join('')}
+    </div>
   `;
+
   $('#btn-wa').onclick = copyWhatsApp;
   $('#btn-csv').onclick = exportCSV;
+  const copyNext = $('#btn-copy-next');
+  if (copyNext && next) copyNext.onclick = () => copySingleMeeting(next);
+
+  root.querySelectorAll('[data-swap-id]').forEach(btn => {
+    btn.onclick = () => openSwapModal(btn.dataset.swapId, btn.dataset.swapRole, btn.dataset.swapName);
+  });
 }
 
 function renderGenerador(root) {
@@ -111,7 +211,7 @@ function renderGenerador(root) {
     <div class="view-header">
       <div>
         <h2>Generador Automático</h2>
-        <p>Genera turnos equilibrados: 2 AV, 1 Plataforma y 1 Acomodador VC.</p>
+        <p>Rotación equilibrada (evita repetir seguidos): 2 AV, 1 Plataforma y 1 Acomodador VC.</p>
       </div>
       <div class="toolbar">
         <input type="month" id="gen-month" value="2027-01" />
@@ -122,16 +222,7 @@ function renderGenerador(root) {
     <div class="card table-wrap">
       ${previewEntries.length ? `
         <table>
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Día</th>
-              <th>Audio y Video (2)</th>
-              <th>Plataforma (1)</th>
-              <th>Acomodador VC (1)</th>
-              <th>Descansan</th>
-            </tr>
-          </thead>
+          <thead><tr><th>Fecha</th><th>Día</th><th>Audio y Video (2)</th><th>Plataforma (1)</th><th>Acomodador VC (1)</th><th>Descansan</th></tr></thead>
           <tbody>
             ${previewEntries.map(r => `
               <tr>
@@ -228,6 +319,7 @@ function renderPrioridades(root) {
 }
 
 function renderPautas(root) {
+  ensureVhGuidelines();
   const renderList = (cat) => state.guidelines.filter(g => g.category === cat).map(g => `
     <label class="check-item ${g.done ? 'done' : ''}">
       <input type="checkbox" data-g="${g.id}" ${g.done ? 'checked' : ''} />
@@ -242,12 +334,16 @@ function renderPautas(root) {
     <div class="view-header">
       <div>
         <h2>Pautas Básicas</h2>
-        <p>Checklist técnico para cada reunión.</p>
+        <p>Checklist técnico para Audio/Video, Plataforma y Acomodador VC.</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn" id="btn-reset-checks">Reiniciar checklist</button>
       </div>
     </div>
     <div class="grid-2">
       <div class="card card-pad"><h3 style="font-size:14px;margin-bottom:10px;">Audio y Video</h3>${renderList('av')}</div>
       <div class="card card-pad"><h3 style="font-size:14px;margin-bottom:10px;">Plataforma</h3>${renderList('plat')}</div>
+      <div class="card card-pad"><h3 style="font-size:14px;margin-bottom:10px;">Acomodador de Videoconferencia</h3>${renderList('vh')}</div>
     </div>
   `;
   root.querySelectorAll('input[data-g]').forEach(inp => {
@@ -258,6 +354,11 @@ function renderPautas(root) {
       renderPautas(root);
     };
   });
+  $('#btn-reset-checks').onclick = async () => {
+    for (const g of state.guidelines) { g.done = false; await syncGuideline(g); }
+    renderPautas(root);
+    toast('Checklist reiniciado');
+  };
 }
 
 function render() {
@@ -283,14 +384,12 @@ async function init() {
   };
 
   document.querySelectorAll('.nav-btn').forEach(btn => {
-    btn.onclick = () => {
-      currentView = btn.dataset.view;
-      render();
-    };
+    btn.onclick = () => { currentView = btn.dataset.view; render(); };
   });
   window.addEventListener('resize', updatePill);
 
   await loadState();
+  ensureVhGuidelines();
   const badge = $('#sync-status');
   badge.classList.toggle('online', state.online);
   $('#sync-text').textContent = state.online ? 'Supabase' : 'Local';

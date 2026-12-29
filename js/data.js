@@ -36,3 +36,9 @@ export const DEFAULT_GUIDELINES = [
   { id: 'plat-2', category: 'plat', title: 'Atención a los participantes', detail: 'Ajustar altura del atril y acercar micrófonos con discreción.', done: false, sort_order: 2 },
   { id: 'plat-3', category: 'plat', title: 'Orden al finalizar', detail: 'Guardar micrófonos, apagar equipos y dejar todo en su lugar.', done: false, sort_order: 3 }
 ];
+
+export const EXTRA_VH_GUIDELINES = [
+  { id: 'vh-1', category: 'vh', title: 'Abrir sala de espera 15 min antes', detail: 'Admitir puntualmente solo a hermanos identificados.', done: false, sort_order: 1 },
+  { id: 'vh-2', category: 'vh', title: 'Supervisar audio y video', detail: 'Silenciar micrófonos accidentales y avisar si se corta la señal.', done: false, sort_order: 2 },
+  { id: 'vh-3', category: 'vh', title: 'Registro de asistencia', detail: 'Contar los dispositivos/participantes conectados para el informe.', done: false, sort_order: 3 }
+];
