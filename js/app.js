@@ -223,16 +223,19 @@ function getNextMeeting() {
 }
 
 function applyAdminVisibility() {
+  const u = currentUser();
   const adm = isAdmin();
+  const nav = document.querySelector('.segmented-nav');
+  if (nav) nav.classList.toggle('hidden', !u);
   document.querySelectorAll('.nav-btn[data-view="generador"], .nav-btn[data-view="prioridades"]').forEach(btn => {
     btn.classList.toggle('hidden', !adm);
   });
-  if (!adm && (currentView === 'generador' || currentView === 'prioridades')) {
+  if (u && !adm && (currentView === 'generador' || currentView === 'prioridades')) {
     currentView = 'programa';
   }
   const cfgBtn = $('#btn-config-toggle');
   if (cfgBtn) {
-    const u = currentUser();
+    cfgBtn.classList.toggle('hidden', !u);
     cfgBtn.classList.toggle('is-on', !!u);
     cfgBtn.textContent = u ? `👤 ${u.username}` : '⚙ Cuenta';
   }
@@ -918,8 +921,7 @@ function renderConfig(root) {
   $('#btn-logout').onclick = () => {
     setSession(null);
     toast('Sesión cerrada');
-    renderConfig(root);
-    applyAdminVisibility();
+    render();
   };
   $('#btn-save-prefs').onclick = () => {
     prefs.defaultView = $('#pref-view').value;
@@ -945,9 +947,13 @@ function renderConfig(root) {
 
 function render() {
   applyAdminVisibility();
+  const root = $('#app-content');
+  if (!currentUser()) {
+    renderConfig(root);
+    return;
+  }
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === currentView));
   updatePill();
-  const root = $('#app-content');
   if (currentView === 'programa') renderPrograma(root);
   else if (currentView === 'generador') renderGenerador(root);
   else if (currentView === 'prioridades') renderPrioridades(root);
@@ -989,3 +995,4 @@ async function init() {
 }
 
 init();
+
