@@ -83,8 +83,10 @@ function exportCSV() {
   toast('CSV descargado');
 }
 
-function openSwapModal(entryId, roleKey, currentName) {
-  const row = state.schedule.find(r => r.id === entryId);
+// Modal reutilizable tanto para Programa (guarda en Supabase) como para Generador (vista previa)
+function openSwapModal(entryId, roleKey, currentName, isPreview = false) {
+  const list = isPreview ? previewEntries : state.schedule;
+  const row = list.find(r => r.id === entryId);
   if (!row) return;
   const roleNames = { av: 'Audio y Video', plat: 'Plataforma', video_host: 'Acomodador VC' };
   const candidates = (row.rest || []).length ? row.rest : state.team.map(m => m.name).filter(n => n !== currentName);
@@ -93,7 +95,7 @@ function openSwapModal(entryId, roleKey, currentName) {
   backdrop.className = 'modal-backdrop';
   backdrop.innerHTML = `
     <div class="modal-card">
-      <h3>Cambiar turno · ${roleNames[roleKey]}</h3>
+      <h3>${isPreview ? 'Ajustar vista previa' : 'Cambiar turno'} · ${roleNames[roleKey]}</h3>
       <p class="modal-sub">${row.day_label} ${fmtDate(row.date)} — Reemplazar a <strong>${currentName}</strong> por:</p>
       <div class="modal-list">
         ${candidates.map(name => `
@@ -117,16 +119,21 @@ function openSwapModal(entryId, roleKey, currentName) {
       const newRest = (row.rest || []).filter(n => n !== pick);
       if (!newRest.includes(currentName)) newRest.push(currentName);
       row.rest = newRest;
-      await syncSchedule(state.schedule);
       backdrop.remove();
-      render();
-      toast(`${currentName} → ${pick} actualizado`);
+      if (isPreview) {
+        renderGenerador($('#app-content'));
+        toast(`Vista previa: ${currentName} → ${pick}`);
+      } else {
+        await syncSchedule(state.schedule);
+        render();
+        toast(`${currentName} → ${pick} actualizado`);
+      }
     };
   });
 }
 
-function renderRoleChip(rowId, roleKey, name, cls) {
-  return `<button type="button" class="chip chip-btn ${cls}" data-swap-id="${rowId}" data-swap-role="${roleKey}" data-swap-name="${name}" title="Tocar para cambiar turno">${name}</button>`;
+function renderRoleChip(rowId, roleKey, name, cls, isPreview = false) {
+  return `<button type="button" class="chip chip-btn ${cls}" data-swap-id="${rowId}" data-swap-role="${roleKey}" data-swap-name="${name}" data-swap-preview="${isPreview ? '1' : '0'}" title="Tocar para cambiar">${name}</button>`;
 }
 
 function renderPrograma(root) {
@@ -202,23 +209,39 @@ function renderPrograma(root) {
   if (copyNext && next) copyNext.onclick = () => copySingleMeeting(next);
 
   root.querySelectorAll('[data-swap-id]').forEach(btn => {
-    btn.onclick = () => openSwapModal(btn.dataset.swapId, btn.dataset.swapRole, btn.dataset.swapName);
+    btn.onclick = () => openSwapModal(btn.dataset.swapId, btn.dataset.swapRole, btn.dataset.swapName, false);
   });
 }
 
 function renderGenerador(root) {
+  const counts = {};
+  state.team.forEach(m => { counts[m.name] = 0; });
+  previewEntries.forEach(s => {
+    [...(s.av || []), ...(s.plat || []), ...(s.video_host || [])].forEach(n => {
+      counts[n] = (counts[n] || 0) + 1;
+    });
+  });
+
   root.innerHTML = `
     <div class="view-header">
       <div>
         <h2>Generador Automático</h2>
-        <p>Rotación equilibrada (evita repetir seguidos): 2 AV, 1 Plataforma y 1 Acomodador VC.</p>
+        <p>${previewEntries.length ? 'Toca cualquier nombre para editar la propuesta antes de aplicarla.' : 'Rotación equilibrada: 2 AV, 1 Plataforma y 1 Acomodador VC.'}</p>
       </div>
       <div class="toolbar">
         <input type="month" id="gen-month" value="2027-01" />
-        <button class="btn btn-primary" id="btn-gen">${icons.spark} Generar vista previa</button>
-        ${previewEntries.length ? '<button class="btn" id="btn-apply">Aplicar al programa</button>' : ''}
+        <button class="btn" id="btn-gen">${icons.spark} ${previewEntries.length ? 'Regenerar' : 'Generar vista previa'}</button>
+        ${previewEntries.length ? '<button class="btn btn-primary" id="btn-apply">Aplicar al programa</button>' : ''}
       </div>
     </div>
+
+    ${previewEntries.length ? `
+      <div class="card card-pad" style="margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;">
+        <span style="font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;">Turnos en vista previa:</span>
+        ${state.team.map(m => `<span style="font-size:12.5px;"><strong>${m.name}</strong> <span class="mono" style="color:var(--muted);">(${counts[m.name] || 0})</span></span>`).join('')}
+      </div>
+    ` : ''}
+
     <div class="card table-wrap">
       ${previewEntries.length ? `
         <table>
@@ -228,9 +251,9 @@ function renderGenerador(root) {
               <tr>
                 <td class="mono">${fmtDate(r.date)}</td>
                 <td>${r.day_label}</td>
-                <td>${r.av.map(n => `<span class="chip chip-av">${n}</span>`).join('')}</td>
-                <td>${r.plat.map(n => `<span class="chip chip-plat">${n}</span>`).join('')}</td>
-                <td>${(r.video_host || []).map(n => `<span class="chip chip-vh">${n}</span>`).join('')}</td>
+                <td>${r.av.map(n => renderRoleChip(r.id, 'av', n, 'chip-av', true)).join('')}</td>
+                <td>${r.plat.map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat', true)).join('')}</td>
+                <td>${(r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh', true)).join('')}</td>
                 <td class="chip-rest">${r.rest.join(', ')}</td>
               </tr>
             `).join('')}
@@ -239,10 +262,11 @@ function renderGenerador(root) {
       ` : '<div class="card-pad" style="color:var(--muted);font-size:13px;">Elige un mes inicial y presiona "Generar vista previa".</div>'}
     </div>
   `;
+
   $('#btn-gen').onclick = () => {
     previewEntries = generateSchedule(state.team, $('#gen-month').value, 2);
     renderGenerador(root);
-    toast('Vista previa lista');
+    toast('Vista previa lista — toca cualquier nombre para editar');
   };
   const applyBtn = $('#btn-apply');
   if (applyBtn) {
@@ -254,6 +278,9 @@ function renderGenerador(root) {
       toast('Programa actualizado');
     };
   }
+  root.querySelectorAll('[data-swap-id]').forEach(btn => {
+    btn.onclick = () => openSwapModal(btn.dataset.swapId, btn.dataset.swapRole, btn.dataset.swapName, true);
+  });
 }
 
 function renderPrioridades(root) {
