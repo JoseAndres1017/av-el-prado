@@ -2,9 +2,10 @@
 import { state, loadState, syncSchedule, syncMember } from './state.js';
 import { generateSchedule } from './generator.js';
 
-const USERS_KEY = 'av_users_v1';
-const SESSION_PERSIST_KEY = 'av_session_persist_v1';
-const SESSION_TEMP_KEY = 'av_session_temp_v1';
+const USERS_KEY = 'av_users_v2'; // v2 para limpiar el viejo admin/2026
+const SESSION_PERSIST_KEY = 'av_session_persist_v2';
+const SESSION_TEMP_KEY = 'av_session_temp_v2';
+const PREFS_KEY = 'av_prefs_v1';
 
 const PAUTAS_DATA = {
   audio: {
@@ -113,8 +114,18 @@ const PAUTAS_DATA = {
   }
 };
 
+function getPrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS_KEY) || '{"defaultView":"calendario","highlightMine":true}');
+  } catch {
+    return { defaultView: 'calendario', highlightMine: true };
+  }
+}
+function savePrefs(p) { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); }
+
+let prefs = getPrefs();
 let currentView = 'programa';
-let programaMode = 'calendario'; // Calendario por defecto
+let programaMode = prefs.defaultView || 'calendario';
 let pautaRole = 'audio';
 let previewEntries = [];
 
@@ -123,15 +134,28 @@ const $ = (sel) => document.querySelector(sel);
 function getUsers() {
   try {
     const raw = localStorage.getItem(USERS_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length) return parsed;
+    }
   } catch {}
-  const initial = [{ id: 'u-admin', username: 'admin', password: '2026', memberName: 'Administrador', role: 'admin' }];
+  const initial = [
+    { id: 'u-jose', username: 'Jose', password: '5673', memberName: 'Jose', role: 'admin' }
+  ];
   localStorage.setItem(USERS_KEY, JSON.stringify(initial));
   return initial;
 }
-function saveUsers(users) {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
+function saveUsers(users) { localStorage.setItem(USERS_KEY, JSON.stringify(users)); }
+
+function findUserForMember(memberName) {
+  const users = getUsers();
+  const low = (memberName || '').trim().toLowerCase();
+  return users.find(u =>
+    (u.memberName || '').trim().toLowerCase() === low ||
+    (u.memberName || '').trim().toLowerCase().split(' ')[0] === low.split(' ')[0]
+  ) || null;
 }
+
 function getSession() {
   try {
     const p = localStorage.getItem(SESSION_PERSIST_KEY);
@@ -142,7 +166,9 @@ function getSession() {
   return null;
 }
 function setSession(userObj, remember = true) {
-  const payload = userObj ? JSON.stringify({ id: userObj.id, username: userObj.username, memberName: userObj.memberName, role: userObj.role }) : null;
+  const payload = userObj ? JSON.stringify({
+    id: userObj.id, username: userObj.username, memberName: userObj.memberName, role: userObj.role
+  }) : null;
   localStorage.removeItem(SESSION_PERSIST_KEY);
   sessionStorage.removeItem(SESSION_TEMP_KEY);
   if (!payload) return;
@@ -153,6 +179,7 @@ function currentUser() { return getSession(); }
 function isAdmin() { const u = currentUser(); return !!u && u.role === 'admin'; }
 
 function isMyName(name) {
+  if (!prefs.highlightMine) return false;
   const u = currentUser();
   if (!u || !u.memberName || !name) return false;
   const a = u.memberName.trim().toLowerCase();
@@ -322,11 +349,10 @@ function openSwapModal(entryId, roleKey, currentName, isPreview = false) {
   });
 }
 
-function renderRoleChip(rowId, roleKey, name, cls, isPreview = false, hasMeInRow = false) {
-  const mine = isMyName(name);
-  const hlCls = currentUser() && currentUser().memberName
-    ? (mine ? 'is-me' : (hasMeInRow ? 'is-dim' : 'is-dim'))
-    : '';
+function renderRoleChip(rowId, roleKey, name, cls, isPreview = false) {
+  const activeHl = prefs.highlightMine && currentUser() && currentUser().memberName;
+  const mine = activeHl && isMyName(name);
+  const hlCls = activeHl ? (mine ? 'is-me' : 'is-dim') : '';
   if (!isAdmin() && !isPreview) {
     return `<span class="chip ${cls} ${hlCls}">${name}</span>`;
   }
@@ -360,9 +386,9 @@ function renderCalendarView() {
           <div class="cal-cell has-meeting ${mine ? 'is-mine' : ''}">
             <div class="cal-day-num">${day} · ${r.day_label.slice(0, 3)}${mine ? ' ★' : ''}</div>
             <div class="cal-roles">
-              ${(r.av || []).map((n, i) => `<span class="cal-role-tag">${i === 0 ? 'Audio' : 'Video'}</span>${renderRoleChip(r.id, 'av', n, 'chip-av', false, mine)}`).join('')}
-              ${(r.plat || []).length ? `<span class="cal-role-tag">Plataforma</span>${r.plat.map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat', false, mine)).join('')}` : ''}
-              ${(r.video_host || []).length ? `<span class="cal-role-tag">Acom. VC</span>${r.video_host.map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh', false, mine)).join('')}` : ''}
+              ${(r.av || []).map((n, i) => `<span class="cal-role-tag">${i === 0 ? 'Audio' : 'Video'}</span>${renderRoleChip(r.id, 'av', n, 'chip-av')}`).join('')}
+              ${(r.plat || []).length ? `<span class="cal-role-tag">Plataforma</span>${r.plat.map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}` : ''}
+              ${(r.video_host || []).length ? `<span class="cal-role-tag">Acom. VC</span>${r.video_host.map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('')}` : ''}
             </div>
           </div>
         `);
@@ -385,7 +411,7 @@ function renderPrograma(root) {
     <div class="view-header">
       <div>
         <h2>Programa de Asignaciones</h2>
-        <p>${u ? `Sesión: <strong>${u.memberName}</strong>${u.role === 'admin' ? ' (Admin)' : ''} — tus turnos se resaltan en color brillante.` : 'Inicia sesión en "Cuenta" para resaltar los días que te tocan.'}</p>
+        <p>${u ? `Sesión: <strong>${u.memberName}</strong>${u.role === 'admin' ? ' (Admin)' : ''} — ${prefs.highlightMine ? 'tus turnos se resaltan en brillante.' : 'resaltado desactivado en Cuenta.'}` : 'Inicia sesión en "Cuenta" para resaltar los días que te tocan.'}</p>
       </div>
       <div class="toolbar">
         <div class="view-toggle">
@@ -404,9 +430,9 @@ function renderPrograma(root) {
           <div class="next-eyebrow">Próxima reunión</div>
           <div class="next-title">${next.day_label} ${fmtDate(next.date)}</div>
           <div class="next-roles">
-            <div><span class="next-role-label">Audio y Video</span>${(next.av || []).map(n => renderRoleChip(next.id, 'av', n, 'chip-av', false, rowHasMe(next))).join('')}</div>
-            <div><span class="next-role-label">Plataforma</span>${(next.plat || []).map(n => renderRoleChip(next.id, 'plat', n, 'chip-plat', false, rowHasMe(next))).join('')}</div>
-            <div><span class="next-role-label">Acomodador VC</span>${(next.video_host || []).length ? (next.video_host || []).map(n => renderRoleChip(next.id, 'video_host', n, 'chip-vh', false, rowHasMe(next))).join('') : '<span class="chip-rest">—</span>'}</div>
+            <div><span class="next-role-label">Audio y Video</span>${(next.av || []).map(n => renderRoleChip(next.id, 'av', n, 'chip-av')).join('')}</div>
+            <div><span class="next-role-label">Plataforma</span>${(next.plat || []).map(n => renderRoleChip(next.id, 'plat', n, 'chip-plat')).join('')}</div>
+            <div><span class="next-role-label">Acomodador VC</span>${(next.video_host || []).length ? (next.video_host || []).map(n => renderRoleChip(next.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</div>
           </div>
         </div>
         <button class="btn btn-primary" id="btn-copy-next">${icons.copy} Copiar esta reunión</button>
@@ -426,9 +452,9 @@ function renderPrograma(root) {
               <tr style="${mine ? 'background:rgba(56,189,248,0.06);' : ''}">
                 <td class="mono">${fmtDate(r.date)}</td>
                 <td>${r.day_label}</td>
-                <td>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av', false, mine)).join('')}</td>
-                <td>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat', false, mine)).join('')}</td>
-                <td>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh', false, mine)).join('') : '<span class="chip-rest">—</span>'}</td>
+                <td>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av')).join('')}</td>
+                <td>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}</td>
+                <td>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</td>
                 <td><span class="chip-rest">${(r.rest || []).join(', ')}</span></td>
               </tr>`;
             }).join('')}
@@ -445,9 +471,9 @@ function renderPrograma(root) {
               <strong>${r.day_label}${mine ? ' ★' : ''}</strong>
               <span class="mono" style="font-size:12px;color:var(--muted);">${fmtDate(r.date)}</span>
             </div>
-            <div class="mcard-row"><span class="mcard-label">Audio y Video</span><div>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av', false, mine)).join('')}</div></div>
-            <div class="mcard-row"><span class="mcard-label">Plataforma</span><div>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat', false, mine)).join('')}</div></div>
-            <div class="mcard-row"><span class="mcard-label">Acomodador VC</span><div>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh', false, mine)).join('') : '<span class="chip-rest">—</span>'}</div></div>
+            <div class="mcard-row"><span class="mcard-label">Audio y Video</span><div>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av')).join('')}</div></div>
+            <div class="mcard-row"><span class="mcard-label">Plataforma</span><div>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}</div></div>
+            <div class="mcard-row"><span class="mcard-label">Acomodador VC</span><div>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</div></div>
             <div class="mcard-row"><span class="mcard-label">Descansan</span><span class="chip-rest" style="text-align:right;">${(r.rest || []).join(', ')}</span></div>
           </div>`;
         }).join('')}
@@ -557,6 +583,7 @@ function renderGenerador(root) {
   });
 }
 
+// Vista unificada "Participantes": Nombre/Apellido, Usuario, Clave, Rol y Prioridades
 function renderPrioridades(root) {
   const counts = {};
   state.team.forEach(m => { counts[m.name] = 0; });
@@ -568,47 +595,64 @@ function renderPrioridades(root) {
   root.innerHTML = `
     <div class="view-header">
       <div>
-        <h2>Equipo y Prioridades</h2>
-        <p>Agrega, edita o quita integrantes (Nombre y Apellido) y ajusta su frecuencia por rol.</p>
+        <h2>Participantes</h2>
+        <p>Gestiona integrantes, su usuario de inicio de sesión, contraseña, rol y prioridades.</p>
       </div>
     </div>
     <div class="card card-pad">
       <div class="team-add-row">
         <input type="text" id="new-member-name" placeholder="Nombre y apellido (ej. Carlos Pérez)" />
-        <button class="btn btn-primary" id="btn-add-member">+ Agregar integrante</button>
+        <input type="text" id="new-member-user" placeholder="Usuario (ej. Carlos)" style="max-width:150px;" />
+        <input type="text" id="new-member-pass" placeholder="Clave" style="max-width:110px;" />
+        <button class="btn btn-primary" id="btn-add-member">+ Agregar</button>
       </div>
       ${state.team.map(m => {
         const vhPrio = m.vh_priority || 2;
+        const usr = findUserForMember(m.name);
         return `
-        <div class="member-row">
-          <div>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <strong>${m.name}</strong>
-              <button type="button" class="btn-edit-mini" data-edit="${m.id}">Editar</button>
-              <button type="button" class="btn-danger-mini" data-del="${m.id}">Quitar</button>
+        <div class="member-row" style="flex-direction:column;align-items:stretch;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong>${m.name}</strong>
+                ${usr ? `<span class="role-badge ${usr.role === 'admin' ? 'admin' : ''}">@${usr.username} · ${usr.role === 'admin' ? 'Admin' : 'Usuario'}</span>` : '<span class="role-badge">Sin login</span>'}
+                <button type="button" class="btn-edit-mini" data-edit="${m.id}">Editar nombre</button>
+                <button type="button" class="btn-danger-mini" data-del="${m.id}">Quitar</button>
+              </div>
+              <div class="spark-bar"><div class="spark-fill" style="width:${Math.round(((counts[m.name] || 0) / max) * 100)}%"></div></div>
+              <span class="mono" style="font-size:11px;color:var(--muted);">${counts[m.name] || 0} turnos en programa</span>
             </div>
-            <div class="spark-bar"><div class="spark-fill" style="width:${Math.round(((counts[m.name] || 0) / max) * 100)}%"></div></div>
-            <span class="mono" style="font-size:11px;color:var(--muted);">${counts[m.name] || 0} turnos en programa</span>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">Audio y Video</div>
+                <div class="seg-mini">
+                  ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="av_priority" data-v="${v}" class="${m.av_priority === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
+                </div>
+              </div>
+              <div>
+                <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">Plataforma</div>
+                <div class="seg-mini">
+                  ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="plat_priority" data-v="${v}" class="${m.plat_priority === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
+                </div>
+              </div>
+              <div>
+                <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">Acomodador VC</div>
+                <div class="seg-mini">
+                  ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="vh_priority" data-v="${v}" class="${vhPrio === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
+                </div>
+              </div>
+            </div>
           </div>
-          <div style="display:flex;gap:14px;flex-wrap:wrap;">
-            <div>
-              <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">Audio y Video</div>
-              <div class="seg-mini">
-                ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="av_priority" data-v="${v}" class="${m.av_priority === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
-              </div>
-            </div>
-            <div>
-              <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">Plataforma</div>
-              <div class="seg-mini">
-                ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="plat_priority" data-v="${v}" class="${m.plat_priority === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
-              </div>
-            </div>
-            <div>
-              <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">Acomodador VC</div>
-              <div class="seg-mini">
-                ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="vh_priority" data-v="${v}" class="${vhPrio === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
-              </div>
-            </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--surface-2);padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
+            <span style="font-size:11px;color:var(--muted);min-width:85px;">Acceso / Login:</span>
+            <input type="text" data-u-name="${m.id}" value="${usr ? usr.username : ''}" placeholder="Usuario" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:12px;width:130px;" />
+            <input type="text" data-u-pass="${m.id}" value="${usr ? usr.password : ''}" placeholder="Contraseña" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:12px;width:110px;" />
+            <select data-u-role="${m.id}" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:12px;">
+              <option value="user" ${(!usr || usr.role === 'user') ? 'selected' : ''}>Usuario</option>
+              <option value="admin" ${(usr && usr.role === 'admin') ? 'selected' : ''}>Admin</option>
+            </select>
+            <button type="button" class="btn-edit-mini" data-save-login="${m.id}">Guardar acceso</button>
           </div>
         </div>`;
       }).join('')}
@@ -616,17 +660,51 @@ function renderPrioridades(root) {
   `;
 
   $('#btn-add-member').onclick = async () => {
-    const inp = $('#new-member-name');
-    const name = inp.value.trim();
+    const name = $('#new-member-name').value.trim();
+    const username = $('#new-member-user').value.trim();
+    const password = $('#new-member-pass').value.trim();
     if (!name) return toast('Escribe nombre y apellido');
     if (state.team.some(m => m.name.toLowerCase() === name.toLowerCase())) return toast('Ese integrante ya existe');
     const newMember = { id: `m-${Date.now()}`, name, active: true, av_priority: 2, plat_priority: 2, vh_priority: 2, absent_dates: [] };
     state.team.push(newMember);
     saveTeamLocal();
     await syncMember(newMember);
+    if (username && password) {
+      const users = getUsers();
+      users.push({ id: `u-${Date.now()}`, username, password, memberName: name, role: 'user' });
+      saveUsers(users);
+    }
     renderPrioridades(root);
-    toast(`${name} agregado al equipo`);
+    toast(`${name} agregado`);
   };
+
+  root.querySelectorAll('[data-save-login]').forEach(btn => {
+    btn.onclick = () => {
+      const mid = btn.dataset.saveLogin;
+      const m = state.team.find(x => x.id === mid);
+      if (!m) return;
+      const username = root.querySelector(`[data-u-name="${mid}"]`).value.trim();
+      const password = root.querySelector(`[data-u-pass="${mid}"]`).value.trim();
+      const role = root.querySelector(`[data-u-role="${mid}"]`).value;
+      if (!username || !password) return toast('Escribe usuario y contraseña');
+      const users = getUsers();
+      const existing = users.find(u =>
+        (u.memberName || '').trim().toLowerCase() === m.name.toLowerCase() ||
+        (u.memberName || '').trim().toLowerCase().split(' ')[0] === m.name.toLowerCase().split(' ')[0]
+      );
+      if (existing) {
+        existing.username = username;
+        existing.password = password;
+        existing.memberName = m.name;
+        existing.role = role;
+      } else {
+        users.push({ id: `u-${Date.now()}`, username, password, memberName: m.name, role });
+      }
+      saveUsers(users);
+      renderPrioridades(root);
+      toast(`Acceso de ${m.name} guardado (@${username})`);
+    };
+  });
 
   root.querySelectorAll('[data-edit]').forEach(btn => {
     btn.onclick = async () => {
@@ -644,6 +722,9 @@ function renderPrioridades(root) {
       const renameInList = (arr) => (arr || []).map(n => n === oldName ? newName : n);
       state.schedule.forEach(r => { r.av = renameInList(r.av); r.plat = renameInList(r.plat); r.video_host = renameInList(r.video_host); r.rest = renameInList(r.rest); });
       previewEntries.forEach(r => { r.av = renameInList(r.av); r.plat = renameInList(r.plat); r.video_host = renameInList(r.video_host); r.rest = renameInList(r.rest); });
+      const users = getUsers();
+      users.forEach(u => { if ((u.memberName || '').toLowerCase() === oldName.toLowerCase()) u.memberName = newName; });
+      saveUsers(users);
       saveTeamLocal();
       await syncMember(m);
       await syncSchedule(state.schedule);
@@ -659,7 +740,7 @@ function renderPrioridades(root) {
       state.team = state.team.filter(x => x.id !== btn.dataset.del);
       saveTeamLocal();
       renderPrioridades(root);
-      toast(`${m.name} quitado del equipo`);
+      toast(`${m.name} quitado`);
     };
   });
 
@@ -742,23 +823,37 @@ function renderPautas(root) {
 
 function renderConfig(root) {
   const u = currentUser();
-  const users = getUsers();
 
   if (!u) {
     root.innerHTML = `
       <div class="view-header">
         <div>
-          <h2>Configuración y Acceso</h2>
-          <p>Inicia sesión para resaltar tus turnos en el calendario o administrar el programa.</p>
+          <h2>Cuenta y Configuración</h2>
+          <p>Inicia sesión para resaltar tus turnos en el calendario y acceder a tus opciones.</p>
         </div>
       </div>
-      <div class="card card-pad" style="max-width:420px;">
-        <div class="form-stack">
-          <label class="form-field">Usuario<input type="text" id="login-user" placeholder="ej. admin" /></label>
-          <label class="form-field">Contraseña<input type="password" id="login-pass" placeholder="Tu contraseña" /></label>
-          <label class="check-inline"><input type="checkbox" id="login-remember" checked /> Recordar este dispositivo</label>
-          <button class="btn btn-primary" id="btn-do-login">Iniciar sesión</button>
-          <span style="font-size:11.5px;color:var(--muted);">Usuario inicial: <strong>admin</strong> · Contraseña: <strong>2026</strong></span>
+      <div class="config-grid">
+        <div class="card card-pad">
+          <h3 style="font-size:14px;margin-bottom:10px;">Iniciar sesión</h3>
+          <div class="form-stack">
+            <label class="form-field">Usuario<input type="text" id="login-user" placeholder="Tu usuario" /></label>
+            <label class="form-field">Contraseña<input type="password" id="login-pass" placeholder="Tu contraseña" /></label>
+            <label class="check-inline"><input type="checkbox" id="login-remember" checked /> Recordar este dispositivo</label>
+            <button class="btn btn-primary" id="btn-do-login">Iniciar sesión</button>
+          </div>
+        </div>
+        <div class="card card-pad">
+          <h3 style="font-size:14px;margin-bottom:10px;">Preferencias del Calendario</h3>
+          <div class="form-stack">
+            <label class="form-field">Vista inicial de Programa
+              <select id="pref-view">
+                <option value="calendario" ${prefs.defaultView === 'calendario' ? 'selected' : ''}>Calendario (predeterminado)</option>
+                <option value="lista" ${prefs.defaultView === 'lista' ? 'selected' : ''}>Lista</option>
+              </select>
+            </label>
+            <label class="check-inline"><input type="checkbox" id="pref-hl" ${prefs.highlightMine ? 'checked' : ''} /> Resaltar mis asignaciones en color brillante</label>
+            <button class="btn" id="btn-save-prefs">Guardar preferencias</button>
+          </div>
         </div>
       </div>
     `;
@@ -773,14 +868,21 @@ function renderConfig(root) {
       currentView = 'programa';
       render();
     };
+    $('#btn-save-prefs').onclick = () => {
+      prefs.defaultView = $('#pref-view').value;
+      prefs.highlightMine = $('#pref-hl').checked;
+      programaMode = prefs.defaultView;
+      savePrefs(prefs);
+      toast('Preferencias guardadas');
+    };
     return;
   }
 
   root.innerHTML = `
     <div class="view-header">
       <div>
-        <h2>Configuración de Cuenta</h2>
-        <p>Sesión activa: <strong>${u.memberName}</strong> (${u.username}) · Rol: <strong>${u.role === 'admin' ? 'Administrador' : 'Usuario'}</strong></p>
+        <h2>Cuenta y Configuración</h2>
+        <p>Sesión activa: <strong>${u.memberName}</strong> (@${u.username}) · Rol: <strong>${u.role === 'admin' ? 'Administrador' : 'Usuario'}</strong></p>
       </div>
       <div class="toolbar">
         <button class="btn" id="btn-logout">Cerrar sesión</button>
@@ -789,6 +891,20 @@ function renderConfig(root) {
 
     <div class="config-grid">
       <div class="card card-pad">
+        <h3 style="font-size:14px;margin-bottom:10px;">Preferencias del Calendario</h3>
+        <div class="form-stack">
+          <label class="form-field">Vista inicial de Programa
+            <select id="pref-view">
+              <option value="calendario" ${prefs.defaultView === 'calendario' ? 'selected' : ''}>Calendario</option>
+              <option value="lista" ${prefs.defaultView === 'lista' ? 'selected' : ''}>Lista</option>
+            </select>
+          </label>
+          <label class="check-inline"><input type="checkbox" id="pref-hl" ${prefs.highlightMine ? 'checked' : ''} /> Resaltar mis asignaciones en color brillante</label>
+          <button class="btn btn-primary" id="btn-save-prefs">Guardar preferencias</button>
+        </div>
+      </div>
+
+      <div class="card card-pad">
         <h3 style="font-size:14px;margin-bottom:10px;">Cambiar mi contraseña</h3>
         <div class="form-stack">
           <label class="form-field">Contraseña actual<input type="password" id="pw-old" /></label>
@@ -796,45 +912,6 @@ function renderConfig(root) {
           <button class="btn btn-primary" id="btn-change-pw">Actualizar contraseña</button>
         </div>
       </div>
-
-      ${u.role === 'admin' ? `
-        <div class="card card-pad">
-          <h3 style="font-size:14px;margin-bottom:10px;">Crear nuevo usuario</h3>
-          <div class="form-stack">
-            <label class="form-field">Integrante (resalta sus turnos en el calendario)
-              <select id="nu-member">
-                ${state.team.map(m => `<option value="${m.name}">${m.name}</option>`).join('')}
-              </select>
-            </label>
-            <label class="form-field">Usuario de acceso<input type="text" id="nu-user" placeholder="ej. danilo" /></label>
-            <label class="form-field">Contraseña inicial<input type="text" id="nu-pass" placeholder="ej. 1234" /></label>
-            <label class="form-field">Rol
-              <select id="nu-role">
-                <option value="user">Usuario (solo lectura + resaltar sus turnos)</option>
-                <option value="admin">Administrador (edita todo)</option>
-              </select>
-            </label>
-            <button class="btn btn-primary" id="btn-create-user">+ Crear usuario</button>
-          </div>
-        </div>
-
-        <div class="card card-pad" style="grid-column:1 / -1;">
-          <h3 style="font-size:14px;margin-bottom:10px;">Usuarios registrados (${users.length})</h3>
-          ${users.map(usr => `
-            <div class="user-row">
-              <div>
-                <strong>${usr.memberName}</strong>
-                <span class="mono" style="font-size:11.5px;color:var(--muted);margin-left:6px;">@${usr.username}</span>
-                <span class="role-badge ${usr.role === 'admin' ? 'admin' : ''}" style="margin-left:6px;">${usr.role === 'admin' ? 'Admin' : 'Usuario'}</span>
-              </div>
-              <div style="display:flex;gap:6px;">
-                <button type="button" class="btn-edit-mini" data-reset-pw="${usr.id}">Cambiar clave</button>
-                ${usr.id !== u.id ? `<button type="button" class="btn-danger-mini" data-del-user="${usr.id}">Eliminar</button>` : ''}
-              </div>
-            </div>
-          `).join('')}
-        </div>
-      ` : ''}
     </div>
   `;
 
@@ -844,7 +921,13 @@ function renderConfig(root) {
     renderConfig(root);
     applyAdminVisibility();
   };
-
+  $('#btn-save-prefs').onclick = () => {
+    prefs.defaultView = $('#pref-view').value;
+    prefs.highlightMine = $('#pref-hl').checked;
+    programaMode = prefs.defaultView;
+    savePrefs(prefs);
+    toast('Preferencias de calendario guardadas');
+  };
   $('#btn-change-pw').onclick = () => {
     const oldP = $('#pw-old').value;
     const newP = $('#pw-new').value.trim();
@@ -858,45 +941,6 @@ function renderConfig(root) {
     $('#pw-new').value = '';
     toast('Contraseña actualizada');
   };
-
-  const createBtn = $('#btn-create-user');
-  if (createBtn) {
-    createBtn.onclick = () => {
-      const memberName = $('#nu-member').value;
-      const username = $('#nu-user').value.trim().toLowerCase();
-      const password = $('#nu-pass').value.trim();
-      const role = $('#nu-role').value;
-      if (!username || !password) return toast('Completa usuario y contraseña');
-      const list = getUsers();
-      if (list.some(x => x.username.toLowerCase() === username)) return toast('Ese usuario ya existe');
-      list.push({ id: `u-${Date.now()}`, username, password, memberName, role });
-      saveUsers(list);
-      renderConfig(root);
-      toast(`Usuario @${username} creado`);
-    };
-  }
-
-  root.querySelectorAll('[data-reset-pw]').forEach(btn => {
-    btn.onclick = () => {
-      const list = getUsers();
-      const usr = list.find(x => x.id === btn.dataset.resetPw);
-      if (!usr) return;
-      const np = prompt(`Nueva contraseña para @${usr.username}:`, '');
-      if (!np || !np.trim()) return;
-      usr.password = np.trim();
-      saveUsers(list);
-      toast(`Contraseña de @${usr.username} actualizada`);
-    };
-  });
-
-  root.querySelectorAll('[data-del-user]').forEach(btn => {
-    btn.onclick = () => {
-      const list = getUsers().filter(x => x.id !== btn.dataset.delUser);
-      saveUsers(list);
-      renderConfig(root);
-      toast('Usuario eliminado');
-    };
-  });
 }
 
 function render() {
