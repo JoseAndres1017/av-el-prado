@@ -48,14 +48,14 @@ function copySingleMeeting(row) {
     `Fecha: *${row.day_label} ${fmtDate(row.date)}*`,
     `• Audio y Video: ${(row.av || []).join(', ')}`,
     `• Plataforma: ${(row.plat || []).join(', ')}`,
-    `• Acomodador VC: ${(row.video_host || []).join(', ') || '—'}`
+    `• Acomodador de Videoconferencias: ${(row.video_host || []).join(', ') || '—'}`
   ].join('\n');
   navigator.clipboard.writeText(text);
   toast('Reunión copiada para WhatsApp');
 }
 
 function copyWhatsApp() {
-  const lines = ['*Programa AV, Plataforma y Videoconferencia — Congregación El Prado*', ''];
+  const lines = ['*Programa AV, Plataforma y Videoconferencias — Congregación El Prado*', ''];
   state.schedule.forEach(row => {
     lines.push(`• *${fmtDate(row.date)} (${row.day_label})*`);
     lines.push(`  AV: ${(row.av || []).join(', ')}`);
@@ -67,12 +67,16 @@ function copyWhatsApp() {
 }
 
 function exportCSV() {
-  const rows = [['Fecha', 'Día', 'Audio y Video (2)', 'Plataforma (1)', 'Acomodador VC (1)', 'Descansan']];
+  const rows = [['Fecha', 'Día', 'Audio', 'Video', 'Plataforma', 'Acomodador de Videoconferencias', 'Descansan']];
   state.schedule.forEach(r =>
     rows.push([
-      fmtDate(r.date), r.day_label,
-      (r.av || []).join(', '), (r.plat || []).join(', '),
-      (r.video_host || []).join(', '), (r.rest || []).join(', ')
+      fmtDate(r.date),
+      r.day_label,
+      (r.av && r.av[0]) ? r.av[0] : '',
+      (r.av && r.av[1]) ? r.av[1] : '',
+      (r.plat || []).join(', '),
+      (r.video_host || []).join(', '),
+      (r.rest || []).join(', ')
     ])
   );
   const csv = rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
@@ -83,12 +87,11 @@ function exportCSV() {
   toast('CSV descargado');
 }
 
-// Modal reutilizable tanto para Programa (guarda en Supabase) como para Generador (vista previa)
 function openSwapModal(entryId, roleKey, currentName, isPreview = false) {
   const list = isPreview ? previewEntries : state.schedule;
   const row = list.find(r => r.id === entryId);
   if (!row) return;
-  const roleNames = { av: 'Audio y Video', plat: 'Plataforma', video_host: 'Acomodador VC' };
+  const roleNames = { av: 'Audio y Video', plat: 'Plataforma', video_host: 'Acomodador de Videoconferencias' };
   const candidates = (row.rest || []).length ? row.rest : state.team.map(m => m.name).filter(n => n !== currentName);
 
   const backdrop = document.createElement('div');
@@ -200,6 +203,8 @@ function renderPrograma(root) {
           <div class="mcard-row"><span class="mcard-label">Descansan</span><span class="chip-rest" style="text-align:right;">${(r.rest || []).join(', ')}</span></div>
         </div>
       `).join('')}
+    </div>
+
     <div class="print-sheet">
       <div class="print-header">
         <h1>Programa de Audio, Video y Plataforma — Congregación El Prado</h1>
@@ -212,7 +217,7 @@ function renderPrograma(root) {
             <th>Audio</th>
             <th>Video</th>
             <th>Plataforma</th>
-            <th>Acomodador de Auditorio</th>
+            <th>Acomodador de Videoconferencias</th>
           </tr>
         </thead>
         <tbody>
@@ -388,7 +393,7 @@ function renderPautas(root) {
     <div class="view-header">
       <div>
         <h2>Pautas Básicas</h2>
-        <p>Checklist técnico para Audio/Video, Plataforma y Acomodador VC.</p>
+        <p>Checklist técnico para Audio/Video, Plataforma y Acomodador de Videoconferencias.</p>
       </div>
       <div class="toolbar">
         <button class="btn" id="btn-reset-checks">Reiniciar checklist</button>
@@ -397,7 +402,7 @@ function renderPautas(root) {
     <div class="grid-2">
       <div class="card card-pad"><h3 style="font-size:14px;margin-bottom:10px;">Audio y Video</h3>${renderList('av')}</div>
       <div class="card card-pad"><h3 style="font-size:14px;margin-bottom:10px;">Plataforma</h3>${renderList('plat')}</div>
-      <div class="card card-pad"><h3 style="font-size:14px;margin-bottom:10px;">Acomodador de Videoconferencia</h3>${renderList('vh')}</div>
+      <div class="card card-pad"><h3 style="font-size:14px;margin-bottom:10px;">Acomodador de Videoconferencias</h3>${renderList('vh')}</div>
     </div>
   `;
   root.querySelectorAll('input[data-g]').forEach(inp => {
@@ -451,4 +456,3 @@ async function init() {
 }
 
 init();
-
