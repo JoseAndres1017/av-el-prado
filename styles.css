@@ -238,3 +238,8 @@ input, select {
   body { background: #fff; color: #000; }
   .card { border: 1px solid #ccc; box-shadow: none; }
 }
+
+.chip-vh { background: rgba(52, 211, 153, 0.14); color: #6ee7b7; }
+[data-theme="light"] .chip-vh { background: rgba(5, 150, 105, 0.1); color: #047857; }
+.segmented-nav { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.segmented-nav::-webkit-scrollbar { display: none; }

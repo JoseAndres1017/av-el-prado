@@ -1,4 +1,4 @@
-import { icons } from './icons.js';
+﻿import { icons } from './icons.js';
 import { state, loadState, syncSchedule, syncMember, syncGuideline } from './state.js';
 import { generateSchedule } from './generator.js';
 
@@ -29,20 +29,28 @@ function updatePill() {
 }
 
 function copyWhatsApp() {
-  const lines = ['*Programa AV y Plataforma — Congregación El Prado*', ''];
+  const lines = ['*Programa AV, Plataforma y Videoconferencia — Congregación El Prado*', ''];
   state.schedule.forEach(row => {
     lines.push(`• *${fmtDate(row.date)} (${row.day_label})*`);
-    lines.push(`  AV: ${row.av.join(', ')}`);
-    lines.push(`  Plataforma: ${row.plat.join(', ')}`);
+    lines.push(`  AV: ${(row.av || []).join(', ')}`);
+    lines.push(`  Plataforma: ${(row.plat || []).join(', ')}`);
+    lines.push(`  Acomodador VC: ${(row.video_host || []).join(', ') || '—'}`);
   });
   navigator.clipboard.writeText(lines.join('\n'));
   toast('Copiado para WhatsApp');
 }
 
 function exportCSV() {
-  const rows = [['Fecha', 'Día', 'Audio y Video', 'Plataforma', 'Descansan']];
+  const rows = [['Fecha', 'Día', 'Audio y Video (2)', 'Plataforma (1)', 'Acomodador VC (1)', 'Descansan']];
   state.schedule.forEach(r =>
-    rows.push([fmtDate(r.date), r.day_label, r.av.join(', '), r.plat.join(', '), r.rest.join(', ')])
+    rows.push([
+      fmtDate(r.date),
+      r.day_label,
+      (r.av || []).join(', '),
+      (r.plat || []).join(', '),
+      (r.video_host || []).join(', '),
+      (r.rest || []).join(', ')
+    ])
   );
   const csv = rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
   const a = document.createElement('a');
@@ -57,7 +65,7 @@ function renderPrograma(root) {
     <div class="view-header">
       <div>
         <h2>Programa de Asignaciones</h2>
-        <p>Vista editorial del calendario de Audio, Video y Plataforma.</p>
+        <p>2 en Audio y Video, 1 en Plataforma y 1 Acomodador de Videoconferencia.</p>
       </div>
       <div class="toolbar">
         <button class="btn" id="btn-wa">${icons.copy} WhatsApp</button>
@@ -68,16 +76,26 @@ function renderPrograma(root) {
     <div class="card table-wrap">
       <table>
         <thead>
-          <tr><th>Fecha</th><th>Día</th><th>Audio y Video (2)</th><th>Plataforma (2)</th><th>Descansan</th></tr>
+          <tr>
+            <th>Fecha</th>
+            <th>Día</th>
+            <th>Audio y Video (2)</th>
+            <th>Plataforma (1)</th>
+            <th>Acomodador VC (1)</th>
+            <th>Descansan</th>
+          </tr>
         </thead>
         <tbody>
           ${state.schedule.map(r => `
             <tr>
               <td class="mono">${fmtDate(r.date)}</td>
               <td>${r.day_label}</td>
-              <td>${r.av.map(n => `<span class="chip chip-av">${n}</span>`).join('')}</td>
-              <td>${r.plat.map(n => `<span class="chip chip-plat">${n}</span>`).join('')}</td>
-              <td><span class="chip-rest">${r.rest.join(', ')}</span></td>
+              <td>${(r.av || []).map(n => `<span class="chip chip-av">${n}</span>`).join('')}</td>
+              <td>${(r.plat || []).map(n => `<span class="chip chip-plat">${n}</span>`).join('')}</td>
+              <td>${(r.video_host || []).length
+                ? (r.video_host || []).map(n => `<span class="chip chip-vh">${n}</span>`).join('')
+                : '<span class="chip-rest">—</span>'}</td>
+              <td><span class="chip-rest">${(r.rest || []).join(', ')}</span></td>
             </tr>
           `).join('')}
         </tbody>
@@ -93,10 +111,10 @@ function renderGenerador(root) {
     <div class="view-header">
       <div>
         <h2>Generador Automático</h2>
-        <p>Crea una propuesta equilibrada según prioridades y ausencias.</p>
+        <p>Genera turnos equilibrados: 2 AV, 1 Plataforma y 1 Acomodador VC.</p>
       </div>
       <div class="toolbar">
-        <input type="month" id="gen-month" value="2026-03" />
+        <input type="month" id="gen-month" value="2027-01" />
         <button class="btn btn-primary" id="btn-gen">${icons.spark} Generar vista previa</button>
         ${previewEntries.length ? '<button class="btn" id="btn-apply">Aplicar al programa</button>' : ''}
       </div>
@@ -104,7 +122,16 @@ function renderGenerador(root) {
     <div class="card table-wrap">
       ${previewEntries.length ? `
         <table>
-          <thead><tr><th>Fecha</th><th>Día</th><th>Audio y Video</th><th>Plataforma</th><th>Descansan</th></tr></thead>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Día</th>
+              <th>Audio y Video (2)</th>
+              <th>Plataforma (1)</th>
+              <th>Acomodador VC (1)</th>
+              <th>Descansan</th>
+            </tr>
+          </thead>
           <tbody>
             ${previewEntries.map(r => `
               <tr>
@@ -112,6 +139,7 @@ function renderGenerador(root) {
                 <td>${r.day_label}</td>
                 <td>${r.av.map(n => `<span class="chip chip-av">${n}</span>`).join('')}</td>
                 <td>${r.plat.map(n => `<span class="chip chip-plat">${n}</span>`).join('')}</td>
+                <td>${(r.video_host || []).map(n => `<span class="chip chip-vh">${n}</span>`).join('')}</td>
                 <td class="chip-rest">${r.rest.join(', ')}</td>
               </tr>
             `).join('')}
@@ -140,18 +168,24 @@ function renderGenerador(root) {
 function renderPrioridades(root) {
   const counts = {};
   state.team.forEach(m => { counts[m.name] = 0; });
-  state.schedule.forEach(s => [...s.av, ...s.plat].forEach(n => { counts[n] = (counts[n] || 0) + 1; }));
+  state.schedule.forEach(s => {
+    [...(s.av || []), ...(s.plat || []), ...(s.video_host || [])].forEach(n => {
+      counts[n] = (counts[n] || 0) + 1;
+    });
+  });
   const max = Math.max(1, ...Object.values(counts));
 
   root.innerHTML = `
     <div class="view-header">
       <div>
         <h2>Prioridades del Equipo</h2>
-        <p>Ajusta la frecuencia preferida de cada hermano en Audio/Video y Plataforma.</p>
+        <p>Ajusta la frecuencia preferida de cada hermano en cada rol.</p>
       </div>
     </div>
     <div class="card card-pad">
-      ${state.team.map(m => `
+      ${state.team.map(m => {
+        const vhPrio = m.vh_priority || 2;
+        return `
         <div class="member-row">
           <div>
             <strong>${m.name}</strong>
@@ -171,9 +205,15 @@ function renderPrioridades(root) {
                 ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="plat_priority" data-v="${v}" class="${m.plat_priority === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
               </div>
             </div>
+            <div>
+              <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">Acomodador VC</div>
+              <div class="seg-mini">
+                ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="vh_priority" data-v="${v}" class="${vhPrio === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
+              </div>
+            </div>
           </div>
-        </div>
-      `).join('')}
+        </div>`;
+      }).join('')}
     </div>
   `;
   root.querySelectorAll('.seg-mini button').forEach(btn => {
