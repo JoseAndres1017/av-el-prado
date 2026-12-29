@@ -425,7 +425,7 @@ function renderPrioridades(root) {
           <div>
             <div style="display:flex;align-items:center;gap:8px;">
               <strong>${m.name}</strong>
-              <button type="button" class="btn-danger-mini" data-del="${m.id}">Quitar</button>
+              <button type="button" class="btn-edit-mini" data-edit="${m.id}">Editar</button><button type="button" class="btn-danger-mini" data-del="${m.id}">Quitar</button>
             </div>
             <div class="spark-bar"><div class="spark-fill" style="width:${Math.round(((counts[m.name] || 0) / max) * 100)}%"></div></div>
             <span class="mono" style="font-size:11px;color:var(--muted);">${counts[m.name] || 0} turnos en programa</span>
@@ -477,6 +477,40 @@ function renderPrioridades(root) {
     renderPrioridades(root);
     toast(`${name} agregado al equipo`);
   };
+
+  root.querySelectorAll('[data-edit]').forEach(btn => {
+    btn.onclick = async () => {
+      const m = state.team.find(x => x.id === btn.dataset.edit);
+      if (!m) return;
+      const oldName = m.name;
+      const input = prompt('Editar nombre y apellido:', oldName);
+      if (input === null) return;
+      const newName = input.trim();
+      if (!newName || newName === oldName) return;
+      if (state.team.some(x => x.id !== m.id && x.name.toLowerCase() === newName.toLowerCase())) {
+        return toast('Ya existe otro integrante con ese nombre');
+      }
+      m.name = newName;
+      const renameInList = (arr) => (arr || []).map(n => n === oldName ? newName : n);
+      state.schedule.forEach(r => {
+        r.av = renameInList(r.av);
+        r.plat = renameInList(r.plat);
+        r.video_host = renameInList(r.video_host);
+        r.rest = renameInList(r.rest);
+      });
+      previewEntries.forEach(r => {
+        r.av = renameInList(r.av);
+        r.plat = renameInList(r.plat);
+        r.video_host = renameInList(r.video_host);
+        r.rest = renameInList(r.rest);
+      });
+      saveTeamLocal();
+      await syncMember(m);
+      await syncSchedule(state.schedule);
+      renderPrioridades(root);
+      toast(`${oldName} → ${newName} actualizado en todo el programa`);
+    };
+  });
 
   root.querySelectorAll('[data-del]').forEach(btn => {
     btn.onclick = () => {
@@ -580,3 +614,4 @@ async function init() {
 }
 
 init();
+
