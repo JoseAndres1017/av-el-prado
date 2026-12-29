@@ -4,6 +4,7 @@ import { state, loadState, syncSchedule, syncMember, syncGuideline } from './sta
 import { generateSchedule } from './generator.js';
 
 let currentView = 'programa';
+let programaMode = 'lista'; // 'lista' | 'calendario'
 let previewEntries = [];
 
 const $ = (sel) => document.querySelector(sel);
@@ -19,6 +20,12 @@ function fmtDate(iso) {
   const [y, m, d] = iso.split('-');
   const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   return `${d} ${months[Number(m) - 1]}`;
+}
+
+function monthLabel(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  return `${months[m - 1]} ${y}`;
 }
 
 function ensureVhGuidelines() {
@@ -40,6 +47,15 @@ function updatePill() {
   if (!activeBtn || !pill) return;
   pill.style.width = `${activeBtn.offsetWidth}px`;
   pill.style.transform = `translateX(${activeBtn.offsetLeft - 3}px)`;
+}
+
+function saveTeamLocal() {
+  try {
+    const raw = localStorage.getItem('av_el_prado_state');
+    const parsed = raw ? JSON.parse(raw) : {};
+    parsed.team = state.team;
+    localStorage.setItem('av_el_prado_state', JSON.stringify(parsed));
+  } catch {}
 }
 
 function copySingleMeeting(row) {
@@ -139,6 +155,62 @@ function renderRoleChip(rowId, roleKey, name, cls, isPreview = false) {
   return `<button type="button" class="chip chip-btn ${cls}" data-swap-id="${rowId}" data-swap-role="${roleKey}" data-swap-name="${name}" data-swap-preview="${isPreview ? '1' : '0'}" title="Tocar para cambiar">${name}</button>`;
 }
 
+function renderCalendarView() {
+  if (!state.schedule.length) {
+    return '<div class="card card-pad" style="color:var(--muted);font-size:13px;">No hay reuniones programadas aún.</div>';
+  }
+  const byDate = {};
+  const monthsSet = new Set();
+  state.schedule.forEach(r => {
+    byDate[r.date] = r;
+    monthsSet.add(r.date.slice(0, 7));
+  });
+  const months = [...monthsSet].sort();
+  const dows = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+  return months.map(ym => {
+    const [y, m] = ym.split('-').map(Number);
+    const firstDow = new Date(y, m - 1, 1).getDay();
+    const daysInMonth = new Date(y, m, 0).getDate();
+
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) {
+      cells.push('<div class="cal-cell empty"></div>');
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const r = byDate[iso];
+      if (!r) {
+        cells.push(`<div class="cal-cell"><div class="cal-day-num">${day}</div></div>`);
+      } else {
+        cells.push(`
+          <div class="cal-cell has-meeting">
+            <div class="cal-day-num">${day} · ${r.day_label.slice(0, 3)}</div>
+            <div class="cal-roles">
+              ${(r.av || []).map((n, i) => `
+                <span class="cal-role-tag">${i === 0 ? 'Audio' : 'Video'}</span>
+                ${renderRoleChip(r.id, 'av', n, 'chip-av')}
+              `).join('')}
+              ${(r.plat || []).length ? `<span class="cal-role-tag">Plataforma</span>${r.plat.map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}` : ''}
+              ${(r.video_host || []).length ? `<span class="cal-role-tag">Acom. VC</span>${r.video_host.map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('')}` : ''}
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    return `
+      <div class="cal-month">
+        <div class="cal-month-title">${monthLabel(ym)}</div>
+        <div class="cal-grid">
+          ${dows.map(d => `<div class="cal-dow">${d}</div>`).join('')}
+          ${cells.join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
 function renderPrograma(root) {
   const next = getNextMeeting();
 
@@ -149,6 +221,10 @@ function renderPrograma(root) {
         <p>Toca cualquier nombre para cambiar un turno de última hora.</p>
       </div>
       <div class="toolbar">
+        <div class="view-toggle">
+          <button type="button" id="mode-lista" class="${programaMode === 'lista' ? 'active' : ''}">Lista</button>
+          <button type="button" id="mode-cal" class="${programaMode === 'calendario' ? 'active' : ''}">Calendario</button>
+        </div>
         <button class="btn" id="btn-wa">${icons.copy} WhatsApp</button>
         <button class="btn" id="btn-csv">${icons.download} CSV</button>
         <button class="btn" onclick="window.print()">PDF / Imprimir</button>
@@ -170,45 +246,48 @@ function renderPrograma(root) {
       </div>
     ` : ''}
 
-    <div class="card table-wrap desktop-table">
-      <table>
-        <thead>
-          <tr><th>Fecha</th><th>Día</th><th>Audio y Video (2)</th><th>Plataforma (1)</th><th>Acomodador VC (1)</th><th>Descansan</th></tr>
-        </thead>
-        <tbody>
-          ${state.schedule.map(r => `
-            <tr>
-              <td class="mono">${fmtDate(r.date)}</td>
-              <td>${r.day_label}</td>
-              <td>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av')).join('')}</td>
-              <td>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}</td>
-              <td>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</td>
-              <td><span class="chip-rest">${(r.rest || []).join(', ')}</span></td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </div>
+    ${programaMode === 'calendario' ? `
+      <div class="calendar-wrap">${renderCalendarView()}</div>
+    ` : `
+      <div class="card table-wrap desktop-table">
+        <table>
+          <thead>
+            <tr><th>Fecha</th><th>Día</th><th>Audio y Video (2)</th><th>Plataforma (1)</th><th>Acomodador VC (1)</th><th>Descansan</th></tr>
+          </thead>
+          <tbody>
+            ${state.schedule.map(r => `
+              <tr>
+                <td class="mono">${fmtDate(r.date)}</td>
+                <td>${r.day_label}</td>
+                <td>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av')).join('')}</td>
+                <td>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}</td>
+                <td>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</td>
+                <td><span class="chip-rest">${(r.rest || []).join(', ')}</span></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
 
-    <div class="mobile-cards">
-      ${state.schedule.map(r => `
-        <div class="schedule-mcard">
-          <div class="schedule-mcard-head">
-            <strong>${r.day_label}</strong>
-            <span class="mono" style="font-size:12px;color:var(--muted);">${fmtDate(r.date)}</span>
+      <div class="mobile-cards">
+        ${state.schedule.map(r => `
+          <div class="schedule-mcard">
+            <div class="schedule-mcard-head">
+              <strong>${r.day_label}</strong>
+              <span class="mono" style="font-size:12px;color:var(--muted);">${fmtDate(r.date)}</span>
+            </div>
+            <div class="mcard-row"><span class="mcard-label">Audio y Video</span><div>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av')).join('')}</div></div>
+            <div class="mcard-row"><span class="mcard-label">Plataforma</span><div>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}</div></div>
+            <div class="mcard-row"><span class="mcard-label">Acomodador VC</span><div>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</div></div>
+            <div class="mcard-row"><span class="mcard-label">Descansan</span><span class="chip-rest" style="text-align:right;">${(r.rest || []).join(', ')}</span></div>
           </div>
-          <div class="mcard-row"><span class="mcard-label">Audio y Video</span><div>${(r.av || []).map(n => renderRoleChip(r.id, 'av', n, 'chip-av')).join('')}</div></div>
-          <div class="mcard-row"><span class="mcard-label">Plataforma</span><div>${(r.plat || []).map(n => renderRoleChip(r.id, 'plat', n, 'chip-plat')).join('')}</div></div>
-          <div class="mcard-row"><span class="mcard-label">Acomodador VC</span><div>${(r.video_host || []).length ? (r.video_host || []).map(n => renderRoleChip(r.id, 'video_host', n, 'chip-vh')).join('') : '<span class="chip-rest">—</span>'}</div></div>
-          <div class="mcard-row"><span class="mcard-label">Descansan</span><span class="chip-rest" style="text-align:right;">${(r.rest || []).join(', ')}</span></div>
-        </div>
-      `).join('')}
-    </div>
+        `).join('')}
+      </div>
+    `}
 
     <div class="print-sheet">
       <div class="print-header">
         <h1>Programa de Audio, Video y Plataforma — Congregación El Prado</h1>
-        <span>Impreso: ${new Date().toLocaleDateString('es-VE')}</span>
       </div>
       <table class="print-table">
         <thead>
@@ -235,6 +314,8 @@ function renderPrograma(root) {
     </div>
   `;
 
+  $('#mode-lista').onclick = () => { programaMode = 'lista'; renderPrograma(root); };
+  $('#mode-cal').onclick = () => { programaMode = 'calendario'; renderPrograma(root); };
   $('#btn-wa').onclick = copyWhatsApp;
   $('#btn-csv').onclick = exportCSV;
   const copyNext = $('#btn-copy-next');
@@ -328,17 +409,24 @@ function renderPrioridades(root) {
   root.innerHTML = `
     <div class="view-header">
       <div>
-        <h2>Prioridades del Equipo</h2>
-        <p>Ajusta la frecuencia preferida de cada hermano en cada rol.</p>
+        <h2>Equipo y Prioridades</h2>
+        <p>Agrega o quita integrantes (Nombre y Apellido) y ajusta su frecuencia por rol.</p>
       </div>
     </div>
     <div class="card card-pad">
+      <div class="team-add-row">
+        <input type="text" id="new-member-name" placeholder="Nombre y apellido (ej. Carlos Pérez)" />
+        <button class="btn btn-primary" id="btn-add-member">+ Agregar integrante</button>
+      </div>
       ${state.team.map(m => {
         const vhPrio = m.vh_priority || 2;
         return `
         <div class="member-row">
           <div>
-            <strong>${m.name}</strong>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <strong>${m.name}</strong>
+              <button type="button" class="btn-danger-mini" data-del="${m.id}">Quitar</button>
+            </div>
             <div class="spark-bar"><div class="spark-fill" style="width:${Math.round(((counts[m.name] || 0) / max) * 100)}%"></div></div>
             <span class="mono" style="font-size:11px;color:var(--muted);">${counts[m.name] || 0} turnos en programa</span>
           </div>
@@ -366,10 +454,46 @@ function renderPrioridades(root) {
       }).join('')}
     </div>
   `;
+
+  $('#btn-add-member').onclick = async () => {
+    const inp = $('#new-member-name');
+    const name = inp.value.trim();
+    if (!name) return toast('Escribe nombre y apellido');
+    if (state.team.some(m => m.name.toLowerCase() === name.toLowerCase())) {
+      return toast('Ese integrante ya existe');
+    }
+    const newMember = {
+      id: `m-${Date.now()}`,
+      name,
+      active: true,
+      av_priority: 2,
+      plat_priority: 2,
+      vh_priority: 2,
+      absent_dates: []
+    };
+    state.team.push(newMember);
+    saveTeamLocal();
+    await syncMember(newMember);
+    renderPrioridades(root);
+    toast(`${name} agregado al equipo`);
+  };
+
+  root.querySelectorAll('[data-del]').forEach(btn => {
+    btn.onclick = () => {
+      const m = state.team.find(x => x.id === btn.dataset.del);
+      if (!m) return;
+      state.team = state.team.filter(x => x.id !== btn.dataset.del);
+      saveTeamLocal();
+      renderPrioridades(root);
+      toast(`${m.name} quitado del equipo`);
+    };
+  });
+
   root.querySelectorAll('.seg-mini button').forEach(btn => {
     btn.onclick = async () => {
       const member = state.team.find(x => x.id === btn.dataset.m);
       member[btn.dataset.r] = Number(btn.dataset.v);
+      saveTeamLocal();
       await syncMember(member);
       renderPrioridades(root);
       toast(`Prioridad de ${member.name} guardada`);
