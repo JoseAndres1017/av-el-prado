@@ -995,45 +995,77 @@ function getCongInfo() {
 }
 function saveCongInfo(info) { localStorage.setItem(CONG_INFO_KEY, JSON.stringify(info)); }
 
+let editingStepIdx = -1;
+let draftPhotoData = '';
+
+function compressImageFile(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 900;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function printManualPDF() {
+  document.body.classList.add('print-manual-mode');
+  window.print();
+  setTimeout(() => document.body.classList.remove('print-manual-mode'), 600);
+}
+
 function renderInfo(root) {
   const info = getCongInfo();
+  if (!Array.isArray(info.steps)) info.steps = [];
   const adm = isAdmin();
   const copyVal = (label, val) => {
     if (!val) return toast(`Aún no hay ${label} guardado`);
     navigator.clipboard.writeText(val);
     toast(`${label} copiado`);
   };
+  const cats = ['Antes de la reunión', 'Audio', 'Video / Zoom', 'Plataforma', 'Acomodador VC', 'Después de la reunión'];
+  const editingStep = editingStepIdx >= 0 ? info.steps[editingStepIdx] : null;
 
   root.innerHTML = `
     <div class="view-header">
       <div>
-        <h2>Información y Guía</h2>
-        <p>Datos rápidos de la congregación y guía paso a paso para los hermanos de Audio y Video.</p>
+        <h2>Información y Manual de Operación</h2>
+        <p>Datos base de la congregación y guía paso a paso con fotos para operar sin depender de nadie.</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-primary" id="btn-print-manual">📄 Descargar PDF del Manual</button>
       </div>
     </div>
 
-    <div class="config-grid" style="margin-bottom:16px;">
+    <div class="config-grid" style="margin-bottom:14px;">
       <div class="card card-pad">
         <h3 style="font-size:14px;margin-bottom:10px;">Zoom</h3>
         <div class="form-stack">
-          <div class="form-field">
-            <span>Link de Zoom</span>
+          <div class="form-field"><span>Link de Zoom</span>
             <div style="display:flex;gap:6px;">
-              <input type="text" id="inf-zlink" value="${info.zoomLink}" placeholder="https://us02web.zoom.us/j/..." ${adm ? '' : 'readonly'} style="flex:1;" />
+              <input type="text" id="inf-zlink" value="${info.zoomLink || ''}" placeholder="https://us02web.zoom.us/j/..." ${adm ? '' : 'readonly'} style="flex:1;" />
               <button type="button" class="btn" id="cp-zlink">Copiar</button>
             </div>
           </div>
-          <div class="form-field">
-            <span>ID de reunión</span>
+          <div class="form-field"><span>ID de reunión</span>
             <div style="display:flex;gap:6px;">
-              <input type="text" id="inf-zid" value="${info.zoomId}" placeholder="000 0000 0000" ${adm ? '' : 'readonly'} style="flex:1;" />
+              <input type="text" id="inf-zid" value="${info.zoomId || ''}" placeholder="000 0000 0000" ${adm ? '' : 'readonly'} style="flex:1;" />
               <button type="button" class="btn" id="cp-zid">Copiar</button>
             </div>
           </div>
-          <div class="form-field">
-            <span>Contraseña de Zoom</span>
+          <div class="form-field"><span>Contraseña de Zoom</span>
             <div style="display:flex;gap:6px;">
-              <input type="text" id="inf-zpass" value="${info.zoomPass}" placeholder="Contraseña" ${adm ? '' : 'readonly'} style="flex:1;" />
+              <input type="text" id="inf-zpass" value="${info.zoomPass || ''}" placeholder="Contraseña" ${adm ? '' : 'readonly'} style="flex:1;" />
               <button type="button" class="btn" id="cp-zpass">Copiar</button>
             </div>
           </div>
@@ -1043,52 +1075,117 @@ function renderInfo(root) {
       <div class="card card-pad">
         <h3 style="font-size:14px;margin-bottom:10px;">Wi-Fi del Salón</h3>
         <div class="form-stack">
-          <div class="form-field">
-            <span>Nombre de la red (SSID)</span>
+          <div class="form-field"><span>Nombre de la red (SSID)</span>
             <div style="display:flex;gap:6px;">
-              <input type="text" id="inf-wname" value="${info.wifiName}" placeholder="Nombre del Wi-Fi" ${adm ? '' : 'readonly'} style="flex:1;" />
+              <input type="text" id="inf-wname" value="${info.wifiName || ''}" placeholder="Nombre del Wi-Fi" ${adm ? '' : 'readonly'} style="flex:1;" />
               <button type="button" class="btn" id="cp-wname">Copiar</button>
             </div>
           </div>
-          <div class="form-field">
-            <span>Contraseña Wi-Fi</span>
+          <div class="form-field"><span>Contraseña Wi-Fi</span>
             <div style="display:flex;gap:6px;">
-              <input type="text" id="inf-wpass" value="${info.wifiPass}" placeholder="Contraseña Wi-Fi" ${adm ? '' : 'readonly'} style="flex:1;" />
+              <input type="text" id="inf-wpass" value="${info.wifiPass || ''}" placeholder="Contraseña Wi-Fi" ${adm ? '' : 'readonly'} style="flex:1;" />
               <button type="button" class="btn" id="cp-wpass">Copiar</button>
             </div>
           </div>
-          <div class="form-field">
-            <span>Notas adicionales</span>
-            <input type="text" id="inf-notes" value="${info.notes}" placeholder="Ej. Canal 1 micrófono podio, etc." ${adm ? '' : 'readonly'} />
+          <div class="form-field"><span>Notas rápidas</span>
+            <input type="text" id="inf-notes" value="${info.notes || ''}" placeholder="Ej. Canal 1 micrófono podio, volumen master en 0 dB..." ${adm ? '' : 'readonly'} />
           </div>
         </div>
       </div>
     </div>
 
-    ${adm ? `<div style="margin-bottom:18px;"><button class="btn btn-primary" id="btn-save-info">Guardar datos de Zoom y Wi-Fi</button></div>` : ''}
+    ${adm ? `<div style="margin-bottom:18px;"><button class="btn" id="btn-save-info">💾 Guardar datos de Zoom y Wi-Fi</button></div>` : ''}
 
     <div class="card card-pad">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
         <h3 style="font-size:14px;margin:0;">Guía paso a paso (${info.steps.length})</h3>
-        ${adm ? `<button class="btn btn-primary" id="btn-add-step">+ Agregar paso</button>` : ''}
+        ${adm ? `<button class="btn btn-primary" id="btn-toggle-step-form">${editingStep ? 'Editando paso' : '+ Nuevo paso con foto'}</button>` : ''}
       </div>
-      ${info.steps.length ? info.steps.map((st, idx) => `
-        <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;align-items:flex-start;">
-          <div>
-            <div style="font-weight:600;font-size:13px;">${idx + 1}. ${st.title}</div>
-            <div style="font-size:12.5px;color:var(--muted);margin-top:2px;white-space:pre-line;">${st.detail || ''}</div>
-          </div>
-          ${adm ? `
-            <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="btn-edit-mini" data-edit-step="${idx}">Editar</button>
-              <button type="button" class="btn-danger-mini" data-del-step="${idx}">Borrar</button>
+
+      ${adm ? `
+        <div class="step-form" id="step-editor-box" style="display:${editingStep ? 'block' : 'none'};">
+          <div class="form-stack">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+              <label class="form-field">Sección / Rol
+                <select id="st-cat">
+                  ${cats.map(c => `<option value="${c}" ${(editingStep && editingStep.cat === c) ? 'selected' : ''}>${c}</option>`).join('')}
+                </select>
+              </label>
+              <label class="form-field">Título del paso
+                <input type="text" id="st-title" value="${editingStep ? editingStep.title : ''}" placeholder="Ej. Encender la consola de audio" />
+              </label>
             </div>
-          ` : ''}
+            <label class="form-field">Explicación detallada (puedes usar varias líneas)
+              <textarea id="st-detail" rows="3" placeholder="Explica exactamente qué botón presionar, qué cable revisar o qué ventana abrir..." style="padding:9px 11px;border-radius:8px;background:var(--surface);border:1px solid var(--border-strong);color:var(--text);font-size:13px;resize:vertical;">${editingStep ? (editingStep.detail || '') : ''}</textarea>
+            </label>
+            <label class="form-field">Tip o advertencia importante (opcional)
+              <input type="text" id="st-tip" value="${editingStep ? (editingStep.tip || '') : ''}" placeholder="Ej. No subir el gain por encima de la marca verde" />
+            </label>
+            <label class="form-field">Foto explicativa (opcional — se comprime automáticamente)
+              <input type="file" id="st-photo-input" accept="image/*" />
+            </label>
+            <div id="st-photo-preview-wrap" style="display:${(draftPhotoData || (editingStep && editingStep.photo)) ? 'flex' : 'none'};align-items:center;gap:10px;flex-wrap:wrap;">
+              <img id="st-photo-preview" src="${draftPhotoData || (editingStep && editingStep.photo) || ''}" class="step-photo" style="max-height:140px;" />
+              <button type="button" class="btn-danger-mini" id="st-remove-photo">Quitar foto</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" id="btn-save-step">${editingStep ? 'Guardar cambios' : 'Agregar paso'}</button>
+              <button type="button" class="btn" id="btn-cancel-step">Cancelar</button>
+            </div>
+          </div>
         </div>
-      `).join('') : '<div style="color:var(--muted);font-size:13px;">Aún no hay pasos creados. Usa "+ Agregar paso" para ir armando la guía.</div>'}
+      ` : ''}
+
+      ${info.steps.length ? info.steps.map((st, idx) => `
+        <div class="step-card">
+          <div class="step-head">
+            <div>
+              ${st.cat ? `<span class="step-cat">${st.cat}</span>` : ''}
+              <div style="font-weight:700;font-size:13.5px;margin-top:4px;">${idx + 1}. ${st.title}</div>
+            </div>
+            ${adm ? `
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                ${idx > 0 ? `<button type="button" class="btn-edit-mini" data-move-up="${idx}" title="Subir">↑</button>` : ''}
+                ${idx < info.steps.length - 1 ? `<button type="button" class="btn-edit-mini" data-move-dn="${idx}" title="Bajar">↓</button>` : ''}
+                <button type="button" class="btn-edit-mini" data-edit-step="${idx}">Editar</button>
+                <button type="button" class="btn-danger-mini" data-del-step="${idx}">Borrar</button>
+              </div>
+            ` : ''}
+          </div>
+          ${st.detail ? `<div style="font-size:13px;color:var(--text);white-space:pre-line;line-height:1.45;">${st.detail}</div>` : ''}
+          ${st.tip ? `<div class="step-tip"><strong>Importante:</strong> ${st.tip}</div>` : ''}
+          ${st.photo ? `<img src="${st.photo}" class="step-photo" alt="${st.title}" />` : ''}
+        </div>
+      `).join('') : '<div style="color:var(--muted);font-size:13px;">Aún no hay pasos creados. Usa "+ Nuevo paso con foto" para ir construyendo el manual de operación.</div>'}
+    </div>
+
+    <div class="manual-print-sheet">
+      <div class="mp-header">
+        <h1>Manual de Operación — Audio, Video y Plataforma</h1>
+        <p>Congregación El Prado · Guía rápida con datos base y pasos ilustrados</p>
+      </div>
+      <div class="mp-grid">
+        <div><strong>Link de Zoom:</strong><br/>${info.zoomLink || '—'}</div>
+        <div><strong>ID / Clave Zoom:</strong><br/>${info.zoomId || '—'} / ${info.zoomPass || '—'}</div>
+        <div><strong>Red Wi-Fi:</strong><br/>${info.wifiName || '—'}</div>
+        <div><strong>Contraseña Wi-Fi:</strong><br/>${info.wifiPass || '—'}</div>
+        ${info.notes ? `<div style="grid-column:1 / -1;"><strong>Notas:</strong> ${info.notes}</div>` : ''}
+      </div>
+      ${info.steps.map((st, idx) => `
+        <div class="mp-step">
+          <div class="mp-step-title">
+            ${st.cat ? `<span class="mp-step-cat">[${st.cat}]</span>` : ''}
+            ${idx + 1}. ${st.title}
+          </div>
+          ${st.detail ? `<div class="mp-step-detail">${st.detail}</div>` : ''}
+          ${st.tip ? `<div class="mp-step-tip"><strong>Importante:</strong> ${st.tip}</div>` : ''}
+          ${st.photo ? `<img src="${st.photo}" alt="${st.title}" />` : ''}
+        </div>
+      `).join('')}
     </div>
   `;
 
+  $('#btn-print-manual').onclick = printManualPDF;
   $('#cp-zlink').onclick = () => copyVal('Link de Zoom', $('#inf-zlink').value.trim());
   $('#cp-zid').onclick = () => copyVal('ID de Zoom', $('#inf-zid').value.trim());
   $('#cp-zpass').onclick = () => copyVal('Contraseña de Zoom', $('#inf-zpass').value.trim());
@@ -1106,38 +1203,103 @@ function renderInfo(root) {
       updated.wifiPass = $('#inf-wpass').value.trim();
       updated.notes = $('#inf-notes').value.trim();
       saveCongInfo(updated);
-      toast('Información guardada');
+      toast('Datos de Zoom y Wi-Fi guardados');
     };
   }
 
-  const addStepBtn = $('#btn-add-step');
-  if (addStepBtn) {
-    addStepBtn.onclick = () => {
-      const title = prompt('Título del paso (ej. Encender la consola de audio):');
-      if (!title || !title.trim()) return;
-      const detail = prompt('Explicación breve de cómo se hace:') || '';
+  const toggleFormBtn = $('#btn-toggle-step-form');
+  if (toggleFormBtn) {
+    toggleFormBtn.onclick = () => {
+      const box = $('#step-editor-box');
+      if (box) box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    };
+  }
+
+  const photoInp = $('#st-photo-input');
+  if (photoInp) {
+    photoInp.onchange = async () => {
+      const file = photoInp.files && photoInp.files[0];
+      if (!file) return;
+      draftPhotoData = await compressImageFile(file);
+      $('#st-photo-preview').src = draftPhotoData;
+      $('#st-photo-preview-wrap').style.display = 'flex';
+      toast('Foto lista para guardar');
+    };
+  }
+
+  const rmPhotoBtn = $('#st-remove-photo');
+  if (rmPhotoBtn) {
+    rmPhotoBtn.onclick = () => {
+      draftPhotoData = '__REMOVE__';
+      $('#st-photo-preview').src = '';
+      $('#st-photo-preview-wrap').style.display = 'none';
+      if (photoInp) photoInp.value = '';
+    };
+  }
+
+  const saveStepBtn = $('#btn-save-step');
+  if (saveStepBtn) {
+    saveStepBtn.onclick = () => {
+      const cat = $('#st-cat').value;
+      const title = $('#st-title').value.trim();
+      const detail = $('#st-detail').value.trim();
+      const tip = $('#st-tip').value.trim();
+      if (!title) return toast('Escribe el título del paso');
       const updated = getCongInfo();
-      updated.steps.push({ title: title.trim(), detail: detail.trim() });
-      saveCongInfo(updated);
+      if (!Array.isArray(updated.steps)) updated.steps = [];
+      const prevPhoto = (editingStepIdx >= 0 && updated.steps[editingStepIdx]) ? (updated.steps[editingStepIdx].photo || '') : '';
+      const photo = draftPhotoData === '__REMOVE__' ? '' : (draftPhotoData || prevPhoto);
+      const stepObj = { cat, title, detail, tip, photo };
+      if (editingStepIdx >= 0) updated.steps[editingStepIdx] = stepObj;
+      else updated.steps.push(stepObj);
+      try {
+        saveCongInfo(updated);
+      } catch {
+        return toast('El almacenamiento del navegador está lleno; usa menos fotos o más pequeñas');
+      }
+      editingStepIdx = -1;
+      draftPhotoData = '';
       renderInfo(root);
-      toast('Paso agregado a la guía');
+      toast('Paso guardado en el manual');
+    };
+  }
+
+  const cancelStepBtn = $('#btn-cancel-step');
+  if (cancelStepBtn) {
+    cancelStepBtn.onclick = () => {
+      editingStepIdx = -1;
+      draftPhotoData = '';
+      renderInfo(root);
     };
   }
 
   root.querySelectorAll('[data-edit-step]').forEach(btn => {
     btn.onclick = () => {
-      const i = Number(btn.dataset.editStep);
+      editingStepIdx = Number(btn.dataset.editStep);
+      draftPhotoData = '';
+      renderInfo(root);
+    };
+  });
+
+  root.querySelectorAll('[data-move-up]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.moveUp);
       const updated = getCongInfo();
-      const cur = updated.steps[i];
-      if (!cur) return;
-      const title = prompt('Editar título del paso:', cur.title);
-      if (title === null || !title.trim()) return;
-      const detail = prompt('Editar explicación:', cur.detail || '');
-      if (detail === null) return;
-      updated.steps[i] = { title: title.trim(), detail: detail.trim() };
+      if (i <= 0) return;
+      [updated.steps[i - 1], updated.steps[i]] = [updated.steps[i], updated.steps[i - 1]];
       saveCongInfo(updated);
       renderInfo(root);
-      toast('Paso actualizado');
+    };
+  });
+
+  root.querySelectorAll('[data-move-dn]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.moveDn);
+      const updated = getCongInfo();
+      if (i >= updated.steps.length - 1) return;
+      [updated.steps[i + 1], updated.steps[i]] = [updated.steps[i], updated.steps[i + 1]];
+      saveCongInfo(updated);
+      renderInfo(root);
     };
   });
 
@@ -1203,6 +1365,7 @@ async function init() {
 }
 
 init();
+
 
 
 
