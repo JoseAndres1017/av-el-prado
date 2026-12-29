@@ -657,6 +657,14 @@ function renderPrioridades(root) {
                   ${[1, 2, 3].map(v => `<button data-m="${m.id}" data-r="vh_priority" data-v="${v}" class="${vhPrio === v ? 'active' : ''}">${v === 1 ? 'Baja' : v === 2 ? 'Normal' : 'Alta'}</button>`).join('')}
                 </div>
               </div>
+              <div>
+                <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">Día preferido</div>
+                <select data-day-pref="${m.id}" style="padding:4px 7px;border-radius:6px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);font-size:11.5px;">
+                  <option value="any" ${(!m.day_pref || m.day_pref === 'any') ? 'selected' : ''}>Cualquiera</option>
+                  <option value="sun" ${m.day_pref === 'sun' ? 'selected' : ''}>Más Domingos</option>
+                  <option value="wed" ${m.day_pref === 'wed' ? 'selected' : ''}>Más Miércoles</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -760,6 +768,16 @@ function renderPrioridades(root) {
     };
   });
 
+    root.querySelectorAll('[data-day-pref]').forEach(sel => {
+    sel.onchange = async () => {
+      const member = state.team.find(x => x.id === sel.dataset.dayPref);
+      if (!member) return;
+      member.day_pref = sel.value;
+      saveTeamLocal();
+      await syncMember(member);
+      toast(`Preferencia de día de ${member.name} guardada`);
+    };
+  });
   root.querySelectorAll('.seg-mini button').forEach(btn => {
     btn.onclick = async () => {
       const member = state.team.find(x => x.id === btn.dataset.m);
@@ -958,6 +976,182 @@ function renderConfig(root) {
   };
 }
 
+const CONG_INFO_KEY = 'av_cong_info_v1';
+
+function getCongInfo() {
+  try {
+    const raw = localStorage.getItem(CONG_INFO_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return {
+    zoomLink: '',
+    zoomId: '',
+    zoomPass: '',
+    wifiName: '',
+    wifiPass: '',
+    notes: '',
+    steps: []
+  };
+}
+function saveCongInfo(info) { localStorage.setItem(CONG_INFO_KEY, JSON.stringify(info)); }
+
+function renderInfo(root) {
+  const info = getCongInfo();
+  const adm = isAdmin();
+  const copyVal = (label, val) => {
+    if (!val) return toast(`Aún no hay ${label} guardado`);
+    navigator.clipboard.writeText(val);
+    toast(`${label} copiado`);
+  };
+
+  root.innerHTML = `
+    <div class="view-header">
+      <div>
+        <h2>Información y Guía</h2>
+        <p>Datos rápidos de la congregación y guía paso a paso para los hermanos de Audio y Video.</p>
+      </div>
+    </div>
+
+    <div class="config-grid" style="margin-bottom:16px;">
+      <div class="card card-pad">
+        <h3 style="font-size:14px;margin-bottom:10px;">Zoom</h3>
+        <div class="form-stack">
+          <div class="form-field">
+            <span>Link de Zoom</span>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="inf-zlink" value="${info.zoomLink}" placeholder="https://us02web.zoom.us/j/..." ${adm ? '' : 'readonly'} style="flex:1;" />
+              <button type="button" class="btn" id="cp-zlink">Copiar</button>
+            </div>
+          </div>
+          <div class="form-field">
+            <span>ID de reunión</span>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="inf-zid" value="${info.zoomId}" placeholder="000 0000 0000" ${adm ? '' : 'readonly'} style="flex:1;" />
+              <button type="button" class="btn" id="cp-zid">Copiar</button>
+            </div>
+          </div>
+          <div class="form-field">
+            <span>Contraseña de Zoom</span>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="inf-zpass" value="${info.zoomPass}" placeholder="Contraseña" ${adm ? '' : 'readonly'} style="flex:1;" />
+              <button type="button" class="btn" id="cp-zpass">Copiar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card card-pad">
+        <h3 style="font-size:14px;margin-bottom:10px;">Wi-Fi del Salón</h3>
+        <div class="form-stack">
+          <div class="form-field">
+            <span>Nombre de la red (SSID)</span>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="inf-wname" value="${info.wifiName}" placeholder="Nombre del Wi-Fi" ${adm ? '' : 'readonly'} style="flex:1;" />
+              <button type="button" class="btn" id="cp-wname">Copiar</button>
+            </div>
+          </div>
+          <div class="form-field">
+            <span>Contraseña Wi-Fi</span>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="inf-wpass" value="${info.wifiPass}" placeholder="Contraseña Wi-Fi" ${adm ? '' : 'readonly'} style="flex:1;" />
+              <button type="button" class="btn" id="cp-wpass">Copiar</button>
+            </div>
+          </div>
+          <div class="form-field">
+            <span>Notas adicionales</span>
+            <input type="text" id="inf-notes" value="${info.notes}" placeholder="Ej. Canal 1 micrófono podio, etc." ${adm ? '' : 'readonly'} />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    ${adm ? `<div style="margin-bottom:18px;"><button class="btn btn-primary" id="btn-save-info">Guardar datos de Zoom y Wi-Fi</button></div>` : ''}
+
+    <div class="card card-pad">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <h3 style="font-size:14px;margin:0;">Guía paso a paso (${info.steps.length})</h3>
+        ${adm ? `<button class="btn btn-primary" id="btn-add-step">+ Agregar paso</button>` : ''}
+      </div>
+      ${info.steps.length ? info.steps.map((st, idx) => `
+        <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;align-items:flex-start;">
+          <div>
+            <div style="font-weight:600;font-size:13px;">${idx + 1}. ${st.title}</div>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:2px;white-space:pre-line;">${st.detail || ''}</div>
+          </div>
+          ${adm ? `
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="btn-edit-mini" data-edit-step="${idx}">Editar</button>
+              <button type="button" class="btn-danger-mini" data-del-step="${idx}">Borrar</button>
+            </div>
+          ` : ''}
+        </div>
+      `).join('') : '<div style="color:var(--muted);font-size:13px;">Aún no hay pasos creados. Usa "+ Agregar paso" para ir armando la guía.</div>'}
+    </div>
+  `;
+
+  $('#cp-zlink').onclick = () => copyVal('Link de Zoom', $('#inf-zlink').value.trim());
+  $('#cp-zid').onclick = () => copyVal('ID de Zoom', $('#inf-zid').value.trim());
+  $('#cp-zpass').onclick = () => copyVal('Contraseña de Zoom', $('#inf-zpass').value.trim());
+  $('#cp-wname').onclick = () => copyVal('Red Wi-Fi', $('#inf-wname').value.trim());
+  $('#cp-wpass').onclick = () => copyVal('Contraseña Wi-Fi', $('#inf-wpass').value.trim());
+
+  const saveBtn = $('#btn-save-info');
+  if (saveBtn) {
+    saveBtn.onclick = () => {
+      const updated = getCongInfo();
+      updated.zoomLink = $('#inf-zlink').value.trim();
+      updated.zoomId = $('#inf-zid').value.trim();
+      updated.zoomPass = $('#inf-zpass').value.trim();
+      updated.wifiName = $('#inf-wname').value.trim();
+      updated.wifiPass = $('#inf-wpass').value.trim();
+      updated.notes = $('#inf-notes').value.trim();
+      saveCongInfo(updated);
+      toast('Información guardada');
+    };
+  }
+
+  const addStepBtn = $('#btn-add-step');
+  if (addStepBtn) {
+    addStepBtn.onclick = () => {
+      const title = prompt('Título del paso (ej. Encender la consola de audio):');
+      if (!title || !title.trim()) return;
+      const detail = prompt('Explicación breve de cómo se hace:') || '';
+      const updated = getCongInfo();
+      updated.steps.push({ title: title.trim(), detail: detail.trim() });
+      saveCongInfo(updated);
+      renderInfo(root);
+      toast('Paso agregado a la guía');
+    };
+  }
+
+  root.querySelectorAll('[data-edit-step]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.editStep);
+      const updated = getCongInfo();
+      const cur = updated.steps[i];
+      if (!cur) return;
+      const title = prompt('Editar título del paso:', cur.title);
+      if (title === null || !title.trim()) return;
+      const detail = prompt('Editar explicación:', cur.detail || '');
+      if (detail === null) return;
+      updated.steps[i] = { title: title.trim(), detail: detail.trim() };
+      saveCongInfo(updated);
+      renderInfo(root);
+      toast('Paso actualizado');
+    };
+  });
+
+  root.querySelectorAll('[data-del-step]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.delStep);
+      const updated = getCongInfo();
+      updated.steps.splice(i, 1);
+      saveCongInfo(updated);
+      renderInfo(root);
+      toast('Paso eliminado');
+    };
+  });
+}
 function render() {
   applyAdminVisibility();
   const root = $('#app-content');
@@ -970,6 +1164,7 @@ function render() {
   if (currentView === 'programa') renderPrograma(root);
   else if (currentView === 'generador') renderGenerador(root);
   else if (currentView === 'prioridades') renderPrioridades(root);
+  else if (currentView === 'info') renderInfo(root);
   else if (currentView === 'config') renderConfig(root);
   else renderPautas(root);
 }
@@ -1008,5 +1203,6 @@ async function init() {
 }
 
 init();
+
 
 
